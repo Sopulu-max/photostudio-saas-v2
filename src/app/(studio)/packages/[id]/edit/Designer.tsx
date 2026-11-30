@@ -9,8 +9,10 @@ import type { Package } from '@/weave/packages/shape';
 import type { PackageMedia as Media } from '@/weave/packages/media';
 import type { ElementType, PackageElement } from '@/weave/packages/elements';
 import type { Deliverable } from '@/weave/deliverables/shape';
+import type { GalleryDesign } from '@/weave/galleries/shape';
+import type { PriceList } from '@/weave/store/shape';
 import { PackageDocument } from '../../PackageDocument';
-import { PackageOffer } from './PackageOffer';
+import { PackageOffer } from '@/components/PackageOffer';
 
 /**
  * The package designer, in two halves.
@@ -25,8 +27,9 @@ import { PackageOffer } from './PackageOffer';
  * The server stays the authority: whenever it sends a new list, that is the
  * list. This only covers the gap between the click and the refresh.
  */
-export function Designer({ pack, media, elements, catalogue }: {
+export function Designer({ pack, media, elements, catalogue, lists }: {
   pack: Package; media: Media[]; elements: PackageElement[]; catalogue: Deliverable[];
+  lists: PriceList[];
 }) {
   const [name, setName] = useState(pack.name);
   const [about, setAbout] = useState(pack.about ?? '');
@@ -37,6 +40,49 @@ export function Designer({ pack, media, elements, catalogue }: {
 
   const [items, setItems] = useState(elements);
   useEffect(() => { setItems(elements); }, [elements]);
+
+  /*
+   * The gallery's shape, held here for the same reason the elements are: a
+   * press must show at once rather than wait on a round trip. The server
+   * stays the authority — whenever it sends a new package, that is the shape.
+   */
+  const [look, setLook] = useState(pack.design);
+  const [download, setDownload] = useState(pack.mayDownload);
+  const [list, setList] = useState(pack.priceListId);
+  useEffect(() => {
+    setLook(pack.design);
+    setDownload(pack.mayDownload);
+    setList(pack.priceListId);
+  }, [pack]);
+
+  /** One fact about how the gallery looks, shown now and saved behind it. */
+  const reshape = (part: Partial<GalleryDesign>) => {
+    const was = look;
+    setLook({ ...look, ...part });
+    setProblem(null);
+    start(async () => {
+      try { await amendPackage({ packageId: pack.id, design: part }); } catch (err) {
+        setProblem(err instanceof Error ? err.message : 'That did not work');
+        setLook(was);
+      }
+    });
+  };
+
+  /** What may be done in that gallery, rather than how it looks. */
+  const keep = (part: { mayDownload?: boolean; priceListId?: string | null }) => {
+    const wasDownload = download;
+    const wasList = list;
+    if (part.mayDownload !== undefined) setDownload(part.mayDownload);
+    if (part.priceListId !== undefined) setList(part.priceListId);
+    setProblem(null);
+    start(async () => {
+      try { await amendPackage({ packageId: pack.id, ...part }); } catch (err) {
+        setProblem(err instanceof Error ? err.message : 'That did not work');
+        setDownload(wasDownload);
+        setList(wasList);
+      }
+    });
+  };
 
   /** Show it now, let the server confirm, put it back if it refuses. */
   const run = (next: PackageElement[], fn: () => Promise<unknown>) => {
@@ -151,6 +197,78 @@ export function Designer({ pack, media, elements, catalogue }: {
           onAddDeliverable={addDeliverable}
           onAddElement={addElementOfType}
         />
+
+        {/*
+          * THE GALLERY THIS PACKAGE OPENS. Not a preview of one and not a
+          * template it points at — a package IS the gallery, so the shape it
+          * arrives in is said here, beside what goes in it.
+          *
+          * Saved on change rather than on the Save button, because these are
+          * single choices from a fixed list: there is no half-typed state to
+          * commit by accident, which is the only reason the name, the
+          * description and the price wait.
+          */}
+        <p className="q-label q-label-2">Gallery</p>
+        <div className="q-row q-row-sm">
+          <label className="q-stack q-stack-xs">
+            <span className="q-label">Palette</span>
+            <select className="q-input q-input-sm" value={look.theme} disabled={working}
+              onChange={(event) => reshape({ theme: event.target.value as GalleryDesign['theme'] })}>
+              <option value="paper">Paper</option>
+              <option value="midnight">Midnight</option>
+              <option value="cobalt">Cobalt</option>
+              <option value="rose">Rose</option>
+            </select>
+          </label>
+          <label className="q-stack q-stack-xs">
+            <span className="q-label">Type</span>
+            <select className="q-input q-input-sm" value={look.font} disabled={working}
+              onChange={(event) => reshape({ font: event.target.value as GalleryDesign['font'] })}>
+              <option value="modern">Modern</option>
+              <option value="editorial">Editorial</option>
+              <option value="mono">Studio mono</option>
+            </select>
+          </label>
+          <label className="q-stack q-stack-xs">
+            <span className="q-label">Grid</span>
+            <select className="q-input q-input-sm" value={look.grid} disabled={working}
+              onChange={(event) => reshape({ grid: event.target.value as GalleryDesign['grid'] })}>
+              <option value="story">Story</option>
+              <option value="tiles">Tiles</option>
+              <option value="columns">Columns</option>
+            </select>
+          </label>
+          <label className="q-stack q-stack-xs">
+            <span className="q-label">Cover</span>
+            <select className="q-input q-input-sm" value={look.coverStyle} disabled={working}
+              onChange={(event) => reshape({ coverStyle: event.target.value as GalleryDesign['coverStyle'] })}>
+              <option value="single">Single image</option>
+              <option value="split">Split image</option>
+              <option value="filmstrip">Filmstrip</option>
+            </select>
+          </label>
+          <label className="q-stack q-stack-xs">
+            <span className="q-label">Downloads</span>
+            <select className="q-input q-input-sm" value={download ? 'yes' : 'no'} disabled={working}
+              onChange={(event) => keep({ mayDownload: event.target.value === 'yes' })}>
+              <option value="yes">Allowed</option>
+              <option value="no">Not allowed</option>
+            </select>
+          </label>
+          {lists.length > 0 && (
+            <label className="q-stack q-stack-xs">
+              <span className="q-label">Price list</span>
+              <select className="q-input q-input-sm" value={list ?? ''} disabled={working}
+                onChange={(event) => keep({ priceListId: event.target.value || null })}>
+                <option value="">Nothing for sale</option>
+                {lists.map((one) => (
+                  <option key={one.id} value={one.id}>{one.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+
         {problem && <p className="q-note q-note-bad">{problem}</p>}
       </section>
 

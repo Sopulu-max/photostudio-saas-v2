@@ -5,19 +5,19 @@ import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
 import type { Deliverable, DeliverableKind, ShownAs } from './shape';
 
-const SELECT = 'id, name, kind, width_mm, height_mm, shown_as, fills_gallery, position';
+const SELECT = 'id, name, kind, width_mm, height_mm, shown_as, position';
 
 type Row = {
   id: string; name: string; kind: DeliverableKind;
   width_mm: number | null; height_mm: number | null;
-  shown_as: ShownAs | null; fills_gallery: boolean; position: number;
+  shown_as: ShownAs | null; position: number;
 };
 
 function shape(r: Row): Deliverable {
   return {
     id: r.id, name: r.name, kind: r.kind,
     widthMm: r.width_mm, heightMm: r.height_mm,
-    shownAs: r.shown_as, fillsGallery: r.fills_gallery, position: r.position,
+    shownAs: r.shown_as, position: r.position,
   };
 }
 
@@ -81,7 +81,6 @@ export async function amendDeliverable(input: {
   widthMm?: number | null;
   heightMm?: number | null;
   shownAs?: ShownAs | null;
-  fillsGallery?: boolean;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -96,7 +95,6 @@ export async function amendDeliverable(input: {
   if (input.widthMm !== undefined) patch.width_mm = input.widthMm;
   if (input.heightMm !== undefined) patch.height_mm = input.heightMm;
   if (input.shownAs !== undefined) patch.shown_as = input.shownAs;
-  if (input.fillsGallery !== undefined) patch.fills_gallery = input.fillsGallery;
 
   /*
    * Turning something digital clears what only a physical thing can have.

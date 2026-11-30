@@ -1,10 +1,11 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { whoIsAsking } from '@/weave/studio';
-import { packages } from '@/weave/packages/actions';
+import { onePackage } from '@/weave/packages/actions';
 import { mediaForPackages } from '@/weave/packages/media';
 import { elementsForPackages } from '@/weave/packages/elementActions';
 import { deliverables } from '@/weave/deliverables/actions';
+import { priceLists } from '@/weave/store/actions';
 import { Designer } from './Designer';
 
 export const dynamic = 'force-dynamic';
@@ -24,13 +25,24 @@ export default async function PackageDesignerPage({
   if (!await whoIsAsking()) redirect('/login');
 
   const { id } = await params;
-  const all = await packages();
-  const pack = all.find((p) => p.id === id);
-  if (!pack) notFound();
 
-  const [media, elements, catalogue] = await Promise.all([
-    mediaForPackages([id]), elementsForPackages([id]), deliverables(),
+  /*
+   * ALL AT ONCE. This read the package, waited for it, and only then started
+   * the other four — and the package read was `packages()` filtered down to
+   * one, so a studio with forty fetched forty before anything else could
+   * begin. Every round trip from here costs between a quarter and a whole
+   * second, so a chain of two is a second of nothing on screen.
+   *
+   * None of the four needs the package row: they are all keyed by the id in
+   * the URL, which is known before any of this starts. A package that turns
+   * out not to exist wastes four cheap parallel reads, which is the right
+   * trade against making every real one wait.
+   */
+  const [pack, media, elements, catalogue, lists] = await Promise.all([
+    onePackage(id), mediaForPackages([id]), elementsForPackages([id]),
+    deliverables(), priceLists(),
   ]);
+  if (!pack) notFound();
 
   return (
     <div className="q-page q-page-wide">
@@ -44,7 +56,10 @@ export default async function PackageDesignerPage({
         </div>
       </header>
 
-      <Designer pack={pack} media={media} elements={elements} catalogue={catalogue} />
+      <Designer
+        pack={pack} media={media} elements={elements}
+        catalogue={catalogue} lists={lists}
+      />
     </div>
   );
 }

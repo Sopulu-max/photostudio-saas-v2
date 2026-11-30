@@ -26,13 +26,14 @@ export type Deliverable = {
   widthMm: number | null;
   heightMm: number | null;
   shownAs: ShownAs | null;
-  /**
-   * This deliverable arrives as the pictures IN a gallery, so a package
-   * promising it sets that gallery's size. Said by the studio about its own
-   * catalogue, because `kind` cannot answer it: a highlight film is digital
-   * too, and six edited images plus one film is not seven pictures.
+  /*
+   * `fillsGallery` was here, and it marked the catalogue rows that were not
+   * really products — the ones that behaved like the gallery's own slots. A
+   * flag saying "this row is in the wrong table" is the table admitting it.
+   * Images and films are what a gallery is made of and are promised natively
+   * now, so nothing fills a gallery from here. The column survives one more
+   * deploy, false on every row and read by nothing.
    */
-  fillsGallery: boolean;
   position: number;
 };
 

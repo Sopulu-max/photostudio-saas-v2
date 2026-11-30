@@ -110,20 +110,28 @@ export async function addElement(input: {
   }
 
   /*
-   * A deliverable appears ONCE in a package. Dropping "Edited image softcopy"
-   * in again means the studio wants more of it, not a second entry — the
-   * package used to end up with "6 ×" and "1 ×" as separate rows that read
-   * as two different promises, and the offer merged them anyway. Raising the
-   * count keeps what is shown and what is stored the same thing.
+   * A PROMISE APPEARS ONCE IN A PACKAGE. Dropping "Edited image softcopy" in
+   * again means the studio wants more of it, not a second entry — the package
+   * used to end up with "6 ×" and "1 ×" as separate rows that read as two
+   * different promises, and the offer merged them anyway. Raising the count
+   * keeps what is shown and what is stored the same thing.
+   *
+   * The same holds for the slots. Two rows of ten picture slots IS twenty
+   * slots and the offer draws twenty, so the stored shape was not wrong — but
+   * the studio then had two identical rows and no way to tell which count it
+   * was editing. One row, one number.
    */
-  if (input.type === 'deliverable' && input.deliverableId) {
-    const { data: already } = await db.from('package_elements')
+  const slot = (input.type === 'picture' || input.type === 'video') && !input.mediaId;
+  if ((input.type === 'deliverable' && input.deliverableId) || slot) {
+    let find = db.from('package_elements')
       .select('id, count')
       .eq('studio_id', who.studioId)
       .eq('package_id', input.packageId)
-      .eq('type', 'deliverable')
-      .eq('deliverable_id', input.deliverableId)
-      .maybeSingle();
+      .eq('type', input.type);
+    find = slot
+      ? find.eq('mode', 'promised').is('media_id', null)
+      : find.eq('deliverable_id', input.deliverableId!);
+    const { data: already } = await find.maybeSingle();
 
     if (already) {
       const { error } = await db.from('package_elements')
@@ -141,8 +149,10 @@ export async function addElement(input: {
   const fresh = freshElement(input.type);
   /* A shown picture needs something to show, so naming media makes it shown. */
   const mode: ElementMode = input.mediaId ? 'shown' : fresh.mode;
+  /* A photograph is not a quantity. Only a slot carries a count. */
+  const howMany = input.mediaId ? null : fresh.count;
 
-  const { count } = await db.from('package_elements')
+  const { count: placed } = await db.from('package_elements')
     .select('id', { count: 'exact', head: true })
     .eq('studio_id', who.studioId).eq('package_id', input.packageId);
 
@@ -157,12 +167,12 @@ export async function addElement(input: {
     type: input.type,
     mode,
     deliverable_id: input.deliverableId ?? null,
-    count: fresh.count,
+    count: howMany,
     body: fresh.body,
     detail: fresh.detail,
     answer_kind: input.type === 'ask' ? 'text' : null,
     media_id: input.mediaId ?? null,
-    position: count ?? 0,
+    position: placed ?? 0,
   }).select('id').single();
 
   if (error) {

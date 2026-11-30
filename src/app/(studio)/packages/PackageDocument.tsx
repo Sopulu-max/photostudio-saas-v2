@@ -31,10 +31,24 @@ import { hangs, saySize, type Deliverable } from '@/weave/deliverables/shape';
  * cannot be used by somebody who does not drag.
  */
 
+/**
+ * THE TWO THINGS A GALLERY IS MADE OF, and they need no catalogue.
+ *
+ * A studio used to have to invent a deliverable called "Edited image
+ * softcopy" on another page before it could promise forty photographs — it
+ * was being asked to define the universal. Images and films are what a
+ * gallery holds, the way a page holds paragraphs, so they are here from the
+ * first minute and the catalogue is for what a studio actually decided on.
+ */
+const SLOTS: { type: ElementType; label: string }[] = [
+  { type: 'picture', label: 'Images' },
+  { type: 'video', label: 'Film' },
+];
+
+/** Said on the package itself, to sell it. Nothing here is received. */
 const TELLING: { type: ElementType; label: string }[] = [
   { type: 'text', label: 'Text' },
   { type: 'ask', label: 'Question' },
-  { type: 'session', label: 'Session' },
 ];
 
 /** The deliverable drawn as the object it is, the same as on the shelf. */
@@ -111,9 +125,51 @@ export function PackageDocument({
 
   return (
     <div className="q-doc">
-      <p className="q-label">Deliverables</p>
+      {/*
+        * PROMISED AND SHOWN, which is the one distinction in a package and
+        * the words the data model already uses for it. The headings were
+        * "Deliverables" and "Elements" — one of them naming a table and the
+        * other naming nothing a photographer says.
+        */}
+      <p className="q-label">Promised</p>
+      <div className="q-pal">
+        {SLOTS.map((s) => (
+          <button
+            key={s.type} type="button" className="q-pal-one q-pal-slot" disabled={working}
+            onClick={() => onAddElement(s.type)}
+            draggable={!working}
+            onDragStart={(event) => {
+              event.dataTransfer.setData(
+                'application/x-weave-element',
+                JSON.stringify({ type: s.type, deliverableId: null }),
+              );
+              event.dataTransfer.effectAllowed = 'copy';
+            }}
+          >
+            <span className="q-pal-name">{s.label}</span>
+          </button>
+        ))}
+        <button
+          type="button" className="q-pal-one q-pal-slot" disabled={working}
+          onClick={() => onAddElement('session')}
+          draggable={!working}
+          onDragStart={(event) => {
+            event.dataTransfer.setData(
+              'application/x-weave-element',
+              JSON.stringify({ type: 'session', deliverableId: null }),
+            );
+            event.dataTransfer.effectAllowed = 'copy';
+          }}
+        >
+          <span className="q-pal-name">Session</span>
+        </button>
+      </div>
+
       {catalogue.length === 0 ? (
-        <p className="q-hint">No deliverables. Added on the Deliverables page.</p>
+        <p className="q-hint">
+          No deliverables. The prints, frames and albums a studio makes are
+          added on the Deliverables page.
+        </p>
       ) : (
         <div className="q-shelf q-shelf-pal">
           {catalogue.map((d) => (
@@ -142,7 +198,7 @@ export function PackageDocument({
         </div>
       )}
 
-      <p className="q-label q-label-2">Elements</p>
+      <p className="q-label q-label-2">Shown</p>
       <div className="q-pal">
         {/* A photograph has to come from somewhere before it can go on. */}
         <button
@@ -150,7 +206,7 @@ export function PackageDocument({
           disabled={working || adding}
           onClick={() => picker.current?.click()}
         >
-          <span className="q-pal-name">{adding ? 'Adding…' : 'Picture'}</span>
+          <span className="q-pal-name">{adding ? 'Adding…' : 'Photograph'}</span>
         </button>
         <input
           ref={picker} type="file" accept="image/*,video/*" className="q-sr-file"

@@ -3,16 +3,19 @@
 import { revalidatePath } from 'next/cache';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
+import type { GalleryDesign } from '@/weave/galleries/shape';
 import type { Package } from './shape';
 
 /* One literal, deliberately: split with `+` and the typed client stops being
  * able to parse it, falling back to GenericStringError for every row. */
-const SELECT = 'id, name, about, price, currency, pictures_promised, gallery_template_id, published_at, position';
+const SELECT = 'id, name, about, price, currency, gallery_theme, gallery_font, gallery_grid, cover_style, may_download, price_list_id, published_at, position';
 
 type Row = {
   id: string; name: string; about: string | null; price: number | null;
-  currency: string; pictures_promised: number | null;
-  gallery_template_id: string | null;
+  currency: string;
+  gallery_theme: GalleryDesign['theme']; gallery_font: GalleryDesign['font'];
+  gallery_grid: GalleryDesign['grid']; cover_style: GalleryDesign['coverStyle'];
+  may_download: boolean; price_list_id: string | null;
   published_at: string | null; position: number;
 };
 
@@ -23,11 +26,37 @@ function shape(r: Row): Package {
     about: r.about,
     price: r.price,
     currency: r.currency,
-    picturesPromised: r.pictures_promised,
-    galleryTemplateId: r.gallery_template_id,
+    /* The gallery's own shape, on the package, because they are one thing. */
+    design: {
+      theme: r.gallery_theme, font: r.gallery_font,
+      grid: r.gallery_grid, coverStyle: r.cover_style,
+    },
+    priceListId: r.price_list_id,
+    mayDownload: r.may_download,
     publishedAt: r.published_at,
     position: r.position,
   };
+}
+
+/**
+ * One package, read as one.
+ *
+ * Its two pages used to call `packages()` and `.find()` the id out of the
+ * result — a studio with forty packages fetched forty to show one, and the
+ * page could not start anything else until all forty had come back. Each
+ * round trip to the database costs between a quarter and a whole second from
+ * where this runs, so the chain is the cost, not the rows.
+ */
+export async function onePackage(packageId: string): Promise<Package | null> {
+  const who = await whoIsAsking();
+  if (!who) return null;
+  const { data, error } = await db.from('packages').select(SELECT)
+    .eq('id', packageId).eq('studio_id', who.studioId).maybeSingle();
+  if (error) {
+    console.error('Failed to read that package:', error);
+    return null;
+  }
+  return data ? shape(data as Row) : null;
 }
 
 export async function packages(): Promise<Package[]> {
@@ -65,7 +94,6 @@ export async function addPackage(input: {
   name: string;
   about?: string;
   price?: number | null;
-  picturesPromised?: number | null;
 }): Promise<{ id: string }> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -73,10 +101,8 @@ export async function addPackage(input: {
   const name = input.name.trim();
   if (!name) throw new Error('A package needs a name');
 
-  const promised = input.picturesPromised ?? null;
-  if (promised !== null && (!Number.isInteger(promised) || promised < 1 || promised > 100_000)) {
-    throw new Error('That is not a number of pictures');
-  }
+  /* No picture count is taken here. A package promises what it is made of;
+   * the slots are dropped in afterwards and counted off the layout. */
   const price = input.price ?? null;
   if (price !== null && (!Number.isFinite(price) || price < 0)) {
     throw new Error('That price is not a price');
@@ -90,7 +116,6 @@ export async function addPackage(input: {
     name,
     about: input.about?.trim() || null,
     price,
-    pictures_promised: promised,
     position: count ?? 0,
   }).select('id').single();
 
@@ -108,8 +133,10 @@ export async function amendPackage(input: {
   name?: string;
   about?: string | null;
   price?: number | null;
-  picturesPromised?: number | null;
-  galleryTemplateId?: string | null;
+  /** The shape of the gallery this package makes. Any part of it. */
+  design?: Partial<GalleryDesign>;
+  mayDownload?: boolean;
+  priceListId?: string | null;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -122,21 +149,26 @@ export async function amendPackage(input: {
   }
   if (input.about !== undefined) patch.about = input.about?.trim() || null;
   if (input.price !== undefined) patch.price = input.price;
-  if (input.picturesPromised !== undefined) patch.pictures_promised = input.picturesPromised;
+
+  if (input.design?.theme !== undefined) patch.gallery_theme = input.design.theme;
+  if (input.design?.font !== undefined) patch.gallery_font = input.design.font;
+  if (input.design?.grid !== undefined) patch.gallery_grid = input.design.grid;
+  if (input.design?.coverStyle !== undefined) patch.cover_style = input.design.coverStyle;
+  if (input.mayDownload !== undefined) patch.may_download = input.mayDownload;
+
   /*
-   * Checked against this studio's own templates before it is written. The id
-   * arrives from a form, and the database would accept another studio's
-   * template id perfectly happily — the foreign key does not know about
-   * tenancy.
+   * Checked against this studio's own price lists before it is written. The
+   * id arrives from a form, and the database would accept another studio's
+   * perfectly happily — a foreign key does not know about tenancy.
    */
-  if (input.galleryTemplateId !== undefined) {
-    if (input.galleryTemplateId) {
-      const { data: ours } = await db.from('gallery_templates')
-        .select('id').eq('id', input.galleryTemplateId)
+  if (input.priceListId !== undefined) {
+    if (input.priceListId) {
+      const { data: mine } = await db.from('price_lists')
+        .select('id').eq('id', input.priceListId)
         .eq('studio_id', who.studioId).maybeSingle();
-      if (!ours) throw new Error('That gallery template is not in this studio');
+      if (!mine) throw new Error('That price list is not in this studio');
     }
-    patch.gallery_template_id = input.galleryTemplateId;
+    patch.price_list_id = input.priceListId;
   }
 
   if (Object.keys(patch).length === 0) return;

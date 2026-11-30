@@ -5,9 +5,17 @@ import { promisesOf, type ElementType, type PackageElement } from '@/weave/packa
 import { hangs, type Deliverable } from '@/weave/deliverables/shape';
 import type { PackageMedia as Media } from '@/weave/packages/media';
 import { money } from '@/weave/store/shape';
+import { Promised } from './Promised';
 
 /**
  * The package as a client meets it — and the surface it is built on.
+ *
+ * ONE RENDERING, used by all three: the designer builds with it, the studio's
+ * package page reads it, and the client's own page IS it. There was a second,
+ * hand-written client rendering for a while, and it had already drifted — a
+ * studio could drop Text onto a package, watch it appear, and the client
+ * never saw it. A package that shows the studio something it does not show
+ * the client is not an offer.
  *
  * There was a list of element rows beside this, which is where the editing
  * happened. It was a second copy of the package written out as labels, and
@@ -24,11 +32,9 @@ import { money } from '@/weave/store/shape';
  * than making a second entry that says the same thing.
  */
 
-/** How many slots are drawn before the rest become a count. */
-const MOST = 18;
-
 export function PackageOffer({
   name, about, price, currency, elements, media, catalogue, working,
+  audience = 'studio',
   onCount, onRemove, onDrop, onName, onAbout, onPrice,
 }: {
   name: string;
@@ -39,6 +45,17 @@ export function PackageOffer({
   media: Media[];
   catalogue: Deliverable[];
   working?: boolean;
+  /**
+   * Who is reading. Not a switch for hiding things — the two are owed
+   * different readings, the same way `sayPromise` and `sayPromiseToClient`
+   * are two sentences about one fact.
+   *
+   * It governs one thing today: the questions. A studio should see what its
+   * package asks. A client must not be shown a question with no box to answer
+   * it in, which is all that showing them here could be until the answers
+   * have somewhere to go.
+   */
+  audience?: 'studio' | 'client';
   /*
    * The designer holds the elements, so changes go up to it. All three are
    * OPTIONAL, and their absence is what makes this read-only: the same
@@ -64,6 +81,14 @@ export function PackageOffer({
   const words = elements.filter((e) => e.type === 'text' && e.body?.trim());
   const asks = elements.filter((e) => e.type === 'ask' && e.body?.trim());
   const sessions = elements.filter((e) => e.type === 'session');
+  /*
+   * THE SLOTS, taken off the elements rather than off the counted promise,
+   * because each one has to carry its own controls: a studio that drops in
+   * image slots must be able to say how many and take them off again, and a
+   * total has no element to hang that on.
+   */
+  const slots = elements.filter((e) => e.mode === 'promised'
+    && (e.type === 'picture' || e.type === 'video'));
   const shots = elements
     .filter((e) => (e.type === 'picture' || e.type === 'video') && e.mediaId)
     .map((e) => ({ e, m: media.find((x) => x.id === e.mediaId) }))
@@ -285,18 +310,34 @@ export function PackageOffer({
           </ul>
         )}
 
-        {/* Empty, because nothing has been made yet: the honest picture of
-          * what has been bought and not delivered. */}
-        {promise.pictures > 0 && (
-          <div className="q-o-grid">
-            {Array.from({ length: Math.min(promise.pictures, MOST) }, (_, i) => (
-              <span key={i} className="q-o-cell" />
-            ))}
-            {promise.pictures > MOST && (
-              <span className="q-o-cell q-o-cell-more">+{promise.pictures - MOST}</span>
-            )}
+        {/*
+          * THE GALLERY, EMPTY. This is the package: the client buys this
+          * shape and the same shape arrives full. Nothing is in it because
+          * nothing has been made yet, which is the honest picture of what has
+          * been bought and not delivered.
+          *
+          * No line of text says "7 images" above it. Seven squares say that,
+          * and a reading that needs a caption is not announcing itself.
+          */}
+        {slots.map((e) => (
+          <div
+            key={e.id}
+            className={picked === e.id ? 'q-o-slots q-on' : 'q-o-slots'}
+            onClick={() => pick(e.id)}
+          >
+            {/*
+              * EVERY SLOT IS DRAWN, however many there are. This grid used to
+              * stop at eighteen and write "+382" after them, which turns the
+              * shape back into a number with a label — the one thing a
+              * reading must never be. Four large squares say "these are
+              * yours"; four hundred small marks say "that many". The dashed
+              * slot at the end is room past the promise, because the promise
+              * is a floor and a client can buy more.
+              */}
+            <Promised promised={e.count ?? 0} film={e.type === 'video'} />
+            <Tools id={e.id} count={e.count} />
           </div>
-        )}
+        ))}
 
         {rest.length > 0 && (
           <div className="q-o-more-shots">
@@ -317,7 +358,7 @@ export function PackageOffer({
         )}
 
         {/* What this package asks a client when they request it. */}
-        {asks.length > 0 && (
+        {audience === 'studio' && asks.length > 0 && (
           <div className="q-o-asks">
             {asks.map((e) => (
               <p

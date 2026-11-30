@@ -13,12 +13,19 @@ import type { Deliverable } from '@/weave/deliverables/shape';
  */
 
 /**
- * `deliverable` is the one that carries the promise, and it points at the
- * studio's own catalogue rather than describing something in free text.
- * `picture`, `video` and `print` as PROMISES were three spellings of it and
- * have been converted; they survive here only so that rows written by a
- * previous deploy still read, and shown pictures and videos still use the
- * first two.
+ * WHAT A PACKAGE IS MADE OF, and the distinction that governs all of it: a
+ * `picture` or a `video` is a SLOT the client's own work lands in, while a
+ * `deliverable` points at the studio's catalogue — a thing that gets made.
+ *
+ * Promised pictures were converted into catalogue rows once, on the grounds
+ * that they were another spelling of a deliverable. For a print that was
+ * right. For a photograph it was not, and it showed: before a studio could
+ * promise forty images it had to visit another page and invent a catalogue
+ * row called "Edited image softcopy". It was being asked to define the
+ * universal. Images and films are what a gallery is MADE OF; the catalogue
+ * is for what a studio actually had to decide.
+ *
+ * `print` survives only so that rows written by a previous deploy still read.
  */
 export type ElementType =
   | 'deliverable' | 'ask' | 'picture' | 'video' | 'text' | 'print' | 'session';
@@ -57,9 +64,16 @@ export const MODES: Record<ElementType, ElementMode[]> = {
    * job_answers, which is why this did not need a third mode.
    */
   ask: ['shown'],
-  /* A photograph the studio shows, to sell the package. */
-  picture: ['shown'],
-  video: ['shown'],
+  /*
+   * BOTH SIDES, and the only types that are. A shown picture is a photograph
+   * the studio uploads to sell the package; a promised one is an empty slot
+   * the client's own picture arrives in. One kind, because the engine does
+   * one thing with it — it holds an image — and `media_id` is what says
+   * which moment it belongs to. The database has enforced exactly that since
+   * the table was made: shown needs media, promised needs a count.
+   */
+  picture: ['shown', 'promised'],
+  video: ['shown', 'promised'],
   text: ['shown'],
   /* Converted to `deliverable`; kept readable, never offered. */
   print: ['promised'],
@@ -81,10 +95,14 @@ export type Promise_ = {
   /** What the client receives, by the studio's catalogue. */
   things: Promised[];
   /**
-   * How many pictures land in the gallery. Counted only from deliverables the
-   * studio marked as filling one, because a highlight film is digital too.
+   * How many pictures land in the gallery — the empty slots the client's own
+   * work arrives in. Counted off promised picture elements. It used to be
+   * counted off catalogue rows carrying a `fills_gallery` flag, which was the
+   * catalogue admitting those rows belonged somewhere else.
    */
   pictures: number;
+  /** Films, which play rather than tile, so they are counted apart. */
+  films: number;
   /** Conditions of the day, by the studio's own name for them. */
   conditions: { detail: string; count: number }[];
 };
@@ -116,19 +134,23 @@ export function promisesOf(
   /* The same deliverable dropped in twice is one promise of the sum. */
   const things = new Map<string, Promised>();
   let pictures = 0;
+  let films = 0;
 
   for (const e of promised) {
+    const n = e.count ?? 0;
+    if (n <= 0) continue;
+
+    /* The slots. These are the gallery, before anything is in it. */
+    if (e.type === 'picture') { pictures += n; continue; }
+    if (e.type === 'video') { films += n; continue; }
+
     if (e.type !== 'deliverable' || !e.deliverableId) continue;
     const d = byId.get(e.deliverableId);
     if (!d) continue;
-    const n = e.count ?? 0;
-    if (n <= 0) continue;
 
     const found = things.get(d.id);
     if (found) found.count += n;
     else things.set(d.id, { elementId: e.id, deliverableId: d.id, name: d.name, count: n });
-
-    if (d.fillsGallery) pictures += n;
   }
 
   /*
@@ -149,6 +171,7 @@ export function promisesOf(
   return {
     things: [...things.values()],
     pictures,
+    films,
     conditions: [...byName.values()].filter((c) => c.count > 0),
   };
 }
@@ -161,14 +184,18 @@ export function promisesOf(
  * without inflecting somebody else's noun.
  */
 export function sayPromises(p: Promise_): string {
-  const bits = p.things.map((t) => `${t.count} × ${t.name}`);
+  const bits: string[] = [];
+  /* The images first: it is what most people are buying. */
+  if (p.pictures > 0) bits.push(`${p.pictures} ${p.pictures === 1 ? 'image' : 'images'}`);
+  if (p.films > 0) bits.push(`${p.films} ${p.films === 1 ? 'film' : 'films'}`);
+  for (const t of p.things) bits.push(`${t.count} × ${t.name}`);
   for (const c of p.conditions) bits.push(`${c.count} ${c.detail}`);
   return bits.length === 0 ? 'No promise set' : bits.join(', ');
 }
 
 /** Whether anything at all is promised. A package promising nothing cannot be sold. */
 export function promisesAnything(p: Promise_): boolean {
-  return p.things.length > 0 || p.conditions.length > 0;
+  return p.pictures > 0 || p.films > 0 || p.things.length > 0 || p.conditions.length > 0;
 }
 
 /** What a new element of this type starts as. */
@@ -182,8 +209,14 @@ export function freshElement(type: ElementType): {
     case 'ask': return { mode: 'shown', count: null, body: 'Your question', detail: null };
     case 'session': return { mode: 'promised', count: 2, body: null, detail: 'Outfits' };
     case 'print': return { mode: 'promised', count: 1, body: null, detail: null };
+    /*
+     * A picture or a film with no media is a SLOT, and a slot is promised:
+     * the studio is not showing a photograph it has, it is leaving room for
+     * one the client will get. The shown path goes through the upload, which
+     * passes a mediaId and sets the mode itself.
+     */
     case 'picture':
-    case 'video': return { mode: 'shown', count: null, body: null, detail: null };
+    case 'video': return { mode: 'promised', count: 1, body: null, detail: null };
     case 'text': return { mode: 'shown', count: null, body: '', detail: null };
   }
 }

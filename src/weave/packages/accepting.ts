@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { weave as db } from '@/weave/db';
-import { designFrom, readTemplate, writeSections } from '@/weave/galleries/seeding';
+import { designFrom, seedFromPackage, writeSections } from '@/weave/galleries/seeding';
 
 /**
  * What accepting a booking brings into existence.
@@ -37,11 +37,18 @@ export async function galleryForAcceptedJob(input: {
 
   /*
    * Two things come off the package: how many pictures were promised, and
-   * what shape the gallery starts in. The count is copied because it is what
-   * was agreed; the template is READ now and its contents copied in, so
-   * editing the template later changes the next gallery and never this one.
+   * what shape the gallery starts in — and BOTH COME OFF THE PACKAGE, which
+   * is the whole of the claim that a package IS the gallery. The shape used
+   * to come from a separate gallery template the package pointed at through
+   * `gallery_template_id`, a column no interface ever set, so the squares a
+   * studio laid out and the squares a client later opened were two different
+   * sets that happened to agree on a number.
    *
-   * The count is COUNTED off the package's layout rather than read from
+   * Both are COPIED, never looked up again. Changing a package afterwards
+   * must not reach backwards into what somebody was already told, or into a
+   * gallery they are already looking at.
+   *
+   * The count is COUNTED off the package's slots rather than read from
    * `packages.pictures_promised`. That column was a number typed beside the
    * layout, which meant a package could show four picture slots and promise
    * six, and the typed six would be what arrived. The layout is now the only
@@ -49,28 +56,27 @@ export async function galleryForAcceptedJob(input: {
    * in place and unread — expand, deploy, contract.
    */
   const [firstPackage, imagePromise] = await Promise.all([
-    db.from('booking_packages').select('package:packages(gallery_template_id)')
+    db.from('booking_packages').select('package_id')
       .eq('studio_id', input.studioId).eq('booking_id', input.bookingId)
       .order('position').limit(1).maybeSingle().throwOnError(),
     db.rpc('booking_promised_pictures', { p_studio_id: input.studioId, p_booking_id: input.bookingId }).throwOnError(),
   ]);
-  const first = firstPackage.data as unknown as { package: { gallery_template_id: string | null } | null } | null;
-  const templateId = first?.package?.gallery_template_id ?? null;
+  const packageId = (firstPackage.data as { package_id: string | null } | null)?.package_id ?? null;
   const promised = imagePromise.data as number | null;
 
   /*
-   * A template that has since been deleted is not worth refusing an
-   * acceptance over. Null means the gallery is born plain, which is what it
-   * did before any of this existed.
+   * A package deleted between the booking and the acceptance is not worth
+   * refusing an acceptance over. Null means the gallery is born plain, which
+   * is what it did before any of this existed.
    */
-  const template = await readTemplate(input.studioId, templateId);
+  const seed = await seedFromPackage(input.studioId, packageId);
 
   const { data: gallery, error } = await db.from('galleries').insert({
     studio_id: input.studioId,
     booking_id: input.bookingId,
     name: input.clientName ? `${input.clientName}'s pictures` : 'Their pictures',
     pictures_promised: promised,
-    ...designFrom(template),
+    ...designFrom(seed),
   }).select('id').single();
 
   if (error || !gallery) {
@@ -89,9 +95,7 @@ export async function galleryForAcceptedJob(input: {
    * now the gallery a package produced had to be repaired by hand before it
    * could hold anything.
    */
-  await writeSections({
-    studioId: input.studioId, galleryId: gallery.id, template,
-  });
+  await writeSections({ studioId: input.studioId, galleryId: gallery.id });
 
   await db.from('events').insert({
     studio_id: input.studioId,
@@ -99,7 +103,7 @@ export async function galleryForAcceptedJob(input: {
     subject_id: gallery.id,
     action: 'opened_on_acceptance',
     actor_id: input.actorId,
-    payload: { booking: input.bookingId, promised, template: templateId },
+    payload: { booking: input.bookingId, promised, package: packageId },
   });
 
   return { galleryId: gallery.id };

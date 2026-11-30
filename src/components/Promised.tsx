@@ -19,12 +19,17 @@ import { slotSize } from '@/weave/packages/shape';
  * the same gallery past the line, and the store already prices an extra
  * picture.
  */
-export function Promised({ promised, have = 0, extra = true }: {
+export function Promised({ promised, have = 0, extra = true, film = false }: {
   promised: number;
   /** How many have actually arrived. Zero on an offer — nothing is made yet. */
   have?: number;
   /** Whether more may be added beyond the promise. */
   extra?: boolean;
+  /**
+   * A film is not a square. It is drawn at the proportion a film is watched
+   * at, so one film and eight pictures do not read as nine of one thing.
+   */
+  film?: boolean;
 }) {
   if (promised <= 0) return null;
 
@@ -35,7 +40,10 @@ export function Promised({ promised, have = 0, extra = true }: {
   const beyond = Math.max(0, have - promised);
 
   return (
-    <div className={`q-slots q-slots-${size}`} aria-hidden="true">
+    <div
+      className={film ? `q-slots q-slots-${size} q-slots-film` : `q-slots q-slots-${size}`}
+      aria-hidden="true"
+    >
       {Array.from({ length: promised }, (_, i) => (
         <span key={i} className={i < filled ? 'q-slot q-slot-full' : 'q-slot'} />
       ))}

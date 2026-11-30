@@ -1,12 +1,12 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { whoIsAsking } from '@/weave/studio';
-import { packages } from '@/weave/packages/actions';
+import { onePackage } from '@/weave/packages/actions';
 import { isPublished } from '@/weave/packages/shape';
 import { mediaForPackages } from '@/weave/packages/media';
 import { elementsForPackages } from '@/weave/packages/elementActions';
 import { deliverables } from '@/weave/deliverables/actions';
-import { PackageOffer } from './edit/PackageOffer';
+import { PackageOffer } from '@/components/PackageOffer';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,13 +33,13 @@ export default async function PackagePage({
   if (!await whoIsAsking()) redirect('/login');
 
   const { id } = await params;
-  const all = await packages();
-  const pack = all.find((p) => p.id === id);
-  if (!pack) notFound();
 
-  const [media, elements, catalogue] = await Promise.all([
-    mediaForPackages([id]), elementsForPackages([id]), deliverables(),
+  /* All at once: none of these needs the package row, only the id in the
+   * URL, and a chain of round trips is what the press was waiting on. */
+  const [pack, media, elements, catalogue] = await Promise.all([
+    onePackage(id), mediaForPackages([id]), elementsForPackages([id]), deliverables(),
   ]);
+  if (!pack) notFound();
 
   return (
     <div className="q-page q-page-narrow">

@@ -1,9 +1,18 @@
+import type { GalleryDesign } from '@/weave/galleries/shape';
+
 /**
  * What a studio offers, and what it promises.
  *
- * A package does not describe a gallery — it produces one. Accepting a
- * booking instantiates the work: the booking, what happens on it, and a gallery
- * sized by what was agreed. That is what stops a package being a sentence.
+ * A PACKAGE IS THE GALLERY. Not a description of one and not a thing that
+ * makes one: the empty shape a client buys is the same shape that arrives
+ * full. It carries the gallery's own appearance, and acceptance inherits it.
+ *
+ * It did not, for a while. Acceptance copied ONE INTEGER — how many pictures
+ * — and the gallery was then born out of a separate gallery template with its
+ * own sections and its own look. The squares a studio laid out and the
+ * squares a client later opened were two different sets of squares that
+ * happened to agree on a number. Templates are gone; the package performs
+ * that act itself.
  */
 
 export type Package = {
@@ -12,14 +21,17 @@ export type Package = {
   about: string | null;
   price: number | null;
   currency: string;
-  /** Finished pictures the client gets back. Null means not said yet. */
-  picturesPromised: number | null;
   /**
-   * The shape the gallery starts in. A package produces a gallery; this is
-   * what that gallery looks like on the day it is born — cover, theme and
-   * sections. Null means plain, which is what it was before.
+   * `picturesPromised` was here: a number a studio typed beside its layout,
+   * so a package could show four slots and promise six. The promise is
+   * counted off the slots now — see `promisesOf`. The column survives one
+   * more deploy, read by nothing.
    */
-  galleryTemplateId: string | null;
+  /** The shape of the gallery this package makes, carried on the package. */
+  design: GalleryDesign;
+  /** What a client may be sold from that gallery. Null means nothing. */
+  priceListId: string | null;
+  mayDownload: boolean;
   publishedAt: string | null;
   position: number;
 };
@@ -29,34 +41,17 @@ export function isPublished(p: Package): boolean {
   return p.publishedAt !== null;
 }
 
-/**
- * How a package says itself to somebody deciding.
+/*
+ * `sayPackage` was here, and it read `picturesPromised` — the column a studio
+ * stopped being able to type into when packages became layouts. So the
+ * storefront list said "Image count not set" under a package whose own page,
+ * one click away, said "7 images, 4 × 8x10 framed, 1 × Album spread". Two
+ * public pages, adjacent, one of them lying. A package says itself with
+ * `sayPromises(promisesOf(...))` now, counted off the same slots everywhere.
  *
- * The promise first, because that is what they are buying. A package with no
- * promise says so rather than leaving a gap — "we have not said" is a fact a
- * client can act on; silence is not.
+ * `sayShape` was here too, naming the gallery template a package pointed at.
+ * There are no templates.
  */
-export function sayPackage(p: Package): string {
-  const pictures = p.picturesPromised === null
-    ? 'Image count not set'
-    : `${p.picturesPromised} edited ${p.picturesPromised === 1 ? 'image' : 'images'}`;
-  return pictures;
-}
-
-/**
- * What shape the gallery it produces starts in.
- *
- * A statement, not a label beside a value: a package that names no template
- * makes a plain gallery, and saying so is a fact the studio can act on. The
- * section count is there because it is the part that is actually visible on
- * the day — a cover and a theme are taste, sections are structure.
- */
-export function sayShape(template: { name: string; sections: unknown[] } | null): string {
-  if (!template) return 'Opens a plain gallery';
-  const n = template.sections.length;
-  if (n === 0) return `Opens a ${template.name} gallery`;
-  return `Opens a ${template.name} gallery, ${n} ${n === 1 ? 'section' : 'sections'}`;
-}
 
 /**
  * How big to draw each container.

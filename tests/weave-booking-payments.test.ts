@@ -72,12 +72,15 @@ it('persists multiple package quantities and derives the invoice and gallery pro
   const portraits = packages.find((pack) => pack.name === 'Portraits')!;
   const wedding = packages.find((pack) => pack.name === 'Wedding')!;
   const outsider = packages.find((pack) => pack.name === 'Outside package')!;
-  const { data: images } = await db.from('deliverables').insert({
-    studio_id: studioId, name: 'Edited images', kind: 'digital', fills_gallery: true,
-  }).select('id').single().throwOnError();
+  /*
+   * Promised picture SLOTS, not a catalogue row. A studio does not define
+   * "edited image" before it can promise one — images are what a gallery is
+   * made of, so a package promises them natively and the gallery is sized
+   * off those slots.
+   */
   await db.from('package_elements').insert([
-    { studio_id: studioId, package_id: portraits.id, deliverable_id: images.id, count: 7, type: 'deliverable', mode: 'promised' },
-    { studio_id: studioId, package_id: wedding.id, deliverable_id: images.id, count: 40, type: 'deliverable', mode: 'promised' },
+    { studio_id: studioId, package_id: portraits.id, count: 7, type: 'picture', mode: 'promised' },
+    { studio_id: studioId, package_id: wedding.id, count: 40, type: 'picture', mode: 'promised' },
   ]).throwOnError();
 
   const selection = [{ package_id: portraits.id, quantity: 2 }, { package_id: wedding.id, quantity: 1 }];

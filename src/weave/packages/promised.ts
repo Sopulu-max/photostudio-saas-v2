@@ -49,7 +49,7 @@ export async function elementsOf(
  */
 export async function catalogueOf(studioId: string): Promise<Deliverable[]> {
   const { data, error } = await db.from('deliverables')
-    .select('id, name, kind, width_mm, height_mm, shown_as, fills_gallery, position')
+    .select('id, name, kind, width_mm, height_mm, shown_as, position')
     .eq('studio_id', studioId)
     .order('position', { ascending: true })
     .order('created_at', { ascending: true });
@@ -63,7 +63,6 @@ export async function catalogueOf(studioId: string): Promise<Deliverable[]> {
     kind: r.kind as Deliverable['kind'],
     widthMm: r.width_mm as number | null, heightMm: r.height_mm as number | null,
     shownAs: r.shown_as as Deliverable['shownAs'],
-    fillsGallery: r.fills_gallery as boolean,
     position: r.position as number,
   }));
 }

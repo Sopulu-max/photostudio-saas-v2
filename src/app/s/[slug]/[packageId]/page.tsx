@@ -4,11 +4,9 @@ import type { Metadata } from 'next';
 import { studioAtSlug } from '@/weave/bookings/requests';
 import { packagesOffered } from '@/weave/packages/actions';
 import { mediaOnOffer } from '@/weave/packages/media';
-import { promisesOf, sayPromises } from '@/weave/packages/elements';
 import { catalogueOf, elementsOf } from '@/weave/packages/promised';
-import { money } from '@/weave/store/shape';
 import { BookingForm } from '../BookingForm';
-import { Promised } from '@/components/Promised';
+import { PackageOffer } from '@/components/PackageOffer';
 
 /**
  * One package, the size it deserves.
@@ -16,6 +14,13 @@ import { Promised } from '@/components/Promised';
  * A client who presses a photograph expects to arrive somewhere, and what
  * they arrive at is the work: the cover large, then everything else the
  * studio chose to show, then what is included, then the way to ask for it.
+ *
+ * IT IS THE PACKAGE ITSELF, the same component the studio built it with. This
+ * page used to draw its own version — a hero, a sentence of terms, the about
+ * line, a grid of promised squares, a reel — which is a second rendering of
+ * one thing, and it had drifted: a `text` element laid onto a package by the
+ * studio was never drawn here at all. The studio watched it appear on the
+ * designer and the client never saw it.
  *
  * The package is fixed here rather than chosen — they have already chosen by
  * being on this page, and asking again would be the software forgetting what
@@ -61,74 +66,34 @@ export default async function PackagePage({ params }: {
   const found = await read(slug, packageId);
   if (!found) notFound();
   const { studio, pack, media, elements, catalogue } = found;
-  /* What the package promises, counted off its layout. */
-  const promise = promisesOf(elements, catalogue);
-
-  const [cover, ...rest] = media;
 
   return (
     <main className="q-auth">
       <div className="q-auth-card q-auth-card-front">
         <Link href={`/s/${slug}`} className="q-auth-mark q-back">{studio.name}</Link>
 
-        {cover && (
-          <div className="q-hero">
-            {cover.kind === 'video' ? (
-              <video
-                className="q-hero-art" src={cover.url}
-                muted loop playsInline autoPlay preload="metadata"
-              />
-            ) : (
-              <img className="q-hero-art" src={cover.url} alt="" />
-            )}
-          </div>
-        )}
-
-        <h1 className="q-auth-title">{pack.name}</h1>
+        {/*
+          * The package, exactly as the studio laid it out. The empty squares
+          * are the gallery before anything is in it: the client buys this
+          * shape, and the same shape arrives full.
+          */}
+        <PackageOffer
+          audience="client"
+          name={pack.name}
+          about={pack.about ?? ''}
+          price={pack.price === null ? '' : String(pack.price / 100)}
+          currency={pack.currency}
+          elements={elements}
+          media={media}
+          catalogue={catalogue}
+        />
 
         {/*
-          * The promise and the price together, because they are the two
-          * halves of the same question. Said plainly rather than as a table
-          * of specifications.
+          * Off the offer, not on it. The package is a card now — it is the
+          * gallery — so the way to ask for it needs its own air, or the two
+          * run together and the form reads as part of the product.
           */}
-        <p className="q-offer-terms">
-          {/*
-            * Counted off the package layout, not off the old typed column.
-            * The studio lays out picture slots and prints; this sentence is
-            * those elements read back, so the offer and the layout cannot
-            * state different things.
-            */}
-          {sayPromises(promise)}
-          {pack.price !== null && <> · {money(pack.price, pack.currency)}</>}
-        </p>
-
-        {pack.about && <p className="q-auth-body">{pack.about}</p>}
-
-        {/*
-          * What arrives, as containers rather than as a sentence. Drawn
-          * directly from the studio's sketch: the cover, and under it one
-          * square per promised picture. Nothing is filled here because
-          * nothing has been made yet — this is the offer, not the booking.
-          */}
-        {promise.pictures > 0 && <Promised promised={promise.pictures} />}
-
-        {/* Everything else the studio chose to show, after the argument. */}
-        {rest.length > 0 && (
-          <div className="q-reel">
-            {rest.map((m) => (
-              <figure key={m.id} className="q-reel-frame">
-                {m.kind === 'video' ? (
-                  <video className="q-reel-art" src={m.url} muted loop playsInline controls preload="metadata" />
-                ) : (
-                  <img className="q-reel-art" src={m.url} alt={m.caption ?? ''} />
-                )}
-                {m.caption && <figcaption className="q-meta-sm">{m.caption}</figcaption>}
-              </figure>
-            ))}
-          </div>
-        )}
-
-        <h2 className="q-section-title">Request this package</h2>
+        <h2 className="q-section-title q-front-ask">Request this package</h2>
         <BookingForm
           slug={studio.slug} studioName={studio.name}
           packages={[]} media={[]} fixedPackageId={pack.id}

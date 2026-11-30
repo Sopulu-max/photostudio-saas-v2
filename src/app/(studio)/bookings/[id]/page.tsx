@@ -57,15 +57,23 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   if (!who) redirect('/login');
 
   const { id } = await params;
-  const booking = await readBooking(id);
-  if (!booking) notFound();
 
   /*
-   * Asked together, not one after the other. Three sequential round trips to
-   * draw one page is how an app starts feeling like a website, and none of
-   * these three answers depends on another.
+   * Asked together, not one after the other. Sequential round trips to draw
+   * one page is how an app starts feeling like a website, and none of these
+   * answers depends on another.
+   *
+   * THE BOOKING IS IN THE GROUP TOO. It used to be read first and waited on,
+   * which made this page three stages deep — identity, then the booking, then
+   * everything else — and each stage is a round trip to a database that is
+   * between a quarter and a whole second away. Nothing below needs the
+   * booking ROW; they are all keyed by the id in the URL, which is known
+   * before any of it starts. A booking that turns out not to exist wastes
+   * nine cheap parallel reads, which is the right trade against making every
+   * real one wait.
    */
-  const [onIt, team, files, galleries, galleryActivity, templates, lists, billing, head] = await Promise.all([
+  const [booking, onIt, team, files, galleries, galleryActivity, templates, lists, billing, head] = await Promise.all([
+    readBooking(id),
     crewFor(id),
     whoCouldBeOnIt(),
     filesForJob(id),
@@ -76,6 +84,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
     bookingBilling(id),
     headers(),
   ]);
+  if (!booking) notFound();
 
   // The address the studio is actually on, so a copied link works from wherever
   // this is being served rather than from a guess baked in at build time.

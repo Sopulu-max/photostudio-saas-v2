@@ -619,37 +619,6 @@ a { color: inherit; }
 .q-back { display: inline-block; text-decoration: none; }
 .q-back:hover { color: var(--ink); }
 
-/*
- * The cover, the size the work deserves. Full bleed across the card: this is
- * the first thing a client sees of a package and the argument for buying it.
- */
-.q-hero {
-  margin: 18px 0 22px;
-  border-radius: var(--radius-lg); overflow: hidden;
-  background: var(--paper-2); aspect-ratio: 3 / 2;
-}
-.q-hero-art { width: 100%; height: 100%; object-fit: cover; display: block; }
-
-/*
- * The promise and the price, together. These are the two halves of the only
- * question a client is asking, so they are set as a statement rather than as
- * fine print — which is what they were while this class did not exist.
- */
-.q-offer-terms {
-  margin: 0 0 14px; font-size: 1rem; color: var(--ink);
-}
-
-/* Everything else the studio chose to show, after the argument. */
-.q-reel {
-  display: grid; gap: 10px; margin: 20px 0 26px;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-}
-.q-reel-frame { margin: 0; }
-.q-reel-art {
-  width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block;
-  border-radius: var(--radius); background: var(--paper-2);
-}
-
 /* ---- What is promised, as containers ------------------------------------ */
 
 /*
@@ -681,6 +650,12 @@ a { color: inherit; }
 
 /* Room past the promise. Dashed, because it is space rather than a thing. */
 .q-slot-more { background: transparent; border-style: dashed; border-color: var(--line-strong); }
+
+/* A film is watched in a wide frame and is drawn in one. */
+.q-slots-film .q-slot { width: auto; aspect-ratio: 16 / 9; }
+.q-slots-film.q-slots-large .q-slot { height: 64px; }
+.q-slots-film.q-slots-medium .q-slot { height: 30px; }
+.q-slots-film.q-slots-small .q-slot { height: 13px; }
 
 /* ---- The apps, on the home page ----------------------------------------- */
 
@@ -1882,7 +1857,6 @@ select.q-input { cursor: pointer; }
 /* The ones that are not objects get no well, so the catalogue stands out. */
 .q-pal-plain { padding: 7px 14px; border-style: dashed; color: var(--ink-dim); }
 
-
 /* The gap that opens to take what is being carried. */
 .q-line {
   display: block; height: 0; margin: 3px 0; border-radius: var(--radius);
@@ -1999,6 +1973,18 @@ select.q-input { cursor: pointer; }
   display: grid; place-items: center; background: transparent; border-style: dashed;
   font-family: var(--mono); font-size: 0.6875rem; color: var(--ink-faint);
 }
+/*
+ * A film is not a square. It is drawn at the proportion a film is actually
+ * watched at, so a package promising one film and a package promising eight
+ * pictures do not read as the same promise of nine things.
+ */
+.q-o-grid-film { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.q-o-grid-film .q-o-cell { aspect-ratio: 16 / 9; }
+
+/* The slots carry the controls, so what is clicked is what changes. */
+.q-o-slots { position: relative; cursor: pointer; border-radius: var(--radius); }
+.q-o-slots:hover { background: var(--hover); }
+.q-o-slots .q-ed { top: 10px; transform: none; }
 
 .q-o-more-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; }
 .q-o-shot { display: block; aspect-ratio: 4 / 3; border-radius: var(--radius); overflow: hidden; background: var(--paper-2); }
@@ -2134,7 +2120,6 @@ select.q-input { cursor: pointer; }
 .q-b-ask-number { max-width: 110px; }
 .q-b-ask-date { max-width: 180px; font-family: var(--mono); font-size: 0.75rem; }
 
-
 /* The designer is two halves and wants the room; the standard page column
  * would squeeze the client's page into something narrower than it will be. */
 .q-page-wide { max-width: 1480px; }
@@ -2145,7 +2130,6 @@ select.q-input { cursor: pointer; }
 .q-particular-wide { grid-column: 1 / -1; }
 
 .q-pal-name { white-space: nowrap; }
-
 
 /*
  * The package edits itself: whatever is clicked shows its own controls. The
