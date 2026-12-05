@@ -1,12 +1,12 @@
-import type { Deliverable } from '@/weave/deliverables/shape';
+import { saySize, sizeKey, type Deliverable, type PhysicalSize } from '@/weave/deliverables/shape';
+import { configuredFilmFormats, filmConfigurationKey, filmRuntime, type SavedFilmConfiguration } from '@/weave/deliverables/highlightFilm';
 
 /**
  * A package, as a document.
  *
  * An ordered list of typed elements, each of which is either SHOWN — the
  * studio fills it now and it sells the package — or PROMISED — the client
- * receives it. The same list renders twice: empty on the day somebody buys
- * it, full on the day the work arrives.
+ * receives it.
  *
  * What the package promises is a READING of this list, never a field somebody
  * types, so the two can never disagree.
@@ -14,8 +14,8 @@ import type { Deliverable } from '@/weave/deliverables/shape';
 
 /**
  * WHAT A PACKAGE IS MADE OF, and the distinction that governs all of it: a
- * `picture` or a `video` is a SLOT the client's own work lands in, while a
- * `deliverable` points at the studio's catalogue — a thing that gets made.
+ * `picture` or `video` records a built-in media quantity or a sample, while
+ * `deliverable` points at a product in the studio's catalogue.
  *
  * Promised pictures were converted into catalogue rows once, on the grounds
  * that they were another spelling of a deliverable. For a print that was
@@ -32,6 +32,8 @@ export type ElementType =
 
 /** How an answer is given. Three renderings the engine performs differently. */
 export type AnswerKind = 'text' | 'date' | 'number';
+export const DEFAULT_PACKAGE_QUESTION = 'Your question';
+export type PackageQuestion = { id: string; prompt: string; kind: AnswerKind };
 export type ElementMode = 'shown' | 'promised';
 
 export type PackageElement = {
@@ -41,6 +43,8 @@ export type PackageElement = {
   mode: ElementMode;
   /** Which catalogue row is promised. Only a `deliverable` has one. */
   deliverableId: string | null;
+  filmConfiguration?: SavedFilmConfiguration | null;
+  size?: PhysicalSize | null;
   /** How many of it. Also how many outfits, how many hours. */
   count: number | null;
   /** What a text element says, or what an `ask` asks. */
@@ -54,23 +58,31 @@ export type PackageElement = {
   position: number;
 };
 
+export function questionsIn(elements: Pick<PackageElement, 'id' | 'type' | 'body' | 'answerKind'>[]): PackageQuestion[] {
+  return elements.flatMap(({ id, type, body, answerKind }) => {
+    if (type !== 'ask' || !body?.trim() || body.trim() === DEFAULT_PACKAGE_QUESTION || !answerKind) return [];
+    return [{ id, prompt: body, kind: answerKind }];
+  });
+}
+
+export function includedDeliverableIds(elements: PackageElement[]): string[] {
+  return [...new Set(elements.flatMap(({ type, deliverableId }) =>
+    type === 'deliverable' && deliverableId ? [deliverableId] : []))];
+}
+
 /** Which types can be either side of the line, and which only one. */
 export const MODES: Record<ElementType, ElementMode[]> = {
   /* Received, never shown: the catalogue is what the client gets. */
   deliverable: ['promised'],
   /*
    * The studio writes the question now, so it is shown. The ANSWER is not
-   * this element's content — it is a fact about one booking, kept in
-   * job_answers, which is why this did not need a third mode.
+   * this element's content — it is recorded with the booking request.
    */
   ask: ['shown'],
   /*
    * BOTH SIDES, and the only types that are. A shown picture is a photograph
-   * the studio uploads to sell the package; a promised one is an empty slot
-   * the client's own picture arrives in. One kind, because the engine does
-   * one thing with it — it holds an image — and `media_id` is what says
-   * which moment it belongs to. The database has enforced exactly that since
-   * the table was made: shown needs media, promised needs a count.
+   * the studio uploads to present the package. A promised picture records
+   * how many the client receives. Shown needs media, promised needs a count.
    */
   picture: ['shown', 'promised'],
   video: ['shown', 'promised'],
@@ -83,9 +95,11 @@ export const MODES: Record<ElementType, ElementMode[]> = {
 
 /** One line of what a client receives, in the studio's own words. */
 export type Promised = {
-  /** The element this came from. One per deliverable, so this is unambiguous. */
+  /** The element this came from. Each configuration has its own line. */
   elementId: string;
   deliverableId: string;
+  filmConfiguration?: SavedFilmConfiguration;
+  size?: PhysicalSize;
   /** Exactly as the studio typed it. Never re-cased, never pluralised. */
   name: string;
   count: number;
@@ -95,10 +109,7 @@ export type Promise_ = {
   /** What the client receives, by the studio's catalogue. */
   things: Promised[];
   /**
-   * How many pictures land in the gallery — the empty slots the client's own
-   * work arrives in. Counted off promised picture elements. It used to be
-   * counted off catalogue rows carrying a `fills_gallery` flag, which was the
-   * catalogue admitting those rows belonged somewhere else.
+   * The photo delivery target, summed from promised picture elements.
    */
   pictures: number;
   /** Films, which play rather than tile, so they are counted apart. */
@@ -140,7 +151,6 @@ export function promisesOf(
     const n = e.count ?? 0;
     if (n <= 0) continue;
 
-    /* The slots. These are the gallery, before anything is in it. */
     if (e.type === 'picture') { pictures += n; continue; }
     if (e.type === 'video') { films += n; continue; }
 
@@ -148,9 +158,12 @@ export function promisesOf(
     const d = byId.get(e.deliverableId);
     if (!d) continue;
 
-    const found = things.get(d.id);
+    const filmConfiguration = e.filmConfiguration ?? undefined;
+    const size = e.size ?? undefined;
+    const key = `${d.id}:${filmConfigurationKey(filmConfiguration)}:${sizeKey(size)}`;
+    const found = things.get(key);
     if (found) found.count += n;
-    else things.set(d.id, { elementId: e.id, deliverableId: d.id, name: d.name, count: n });
+    else things.set(key, { elementId: e.id, deliverableId: d.id, name: d.name, count: n, filmConfiguration, size });
   }
 
   /*
@@ -188,7 +201,15 @@ export function sayPromises(p: Promise_): string {
   /* The images first: it is what most people are buying. */
   if (p.pictures > 0) bits.push(`${p.pictures} ${p.pictures === 1 ? 'image' : 'images'}`);
   if (p.films > 0) bits.push(`${p.films} ${p.films === 1 ? 'film' : 'films'}`);
-  for (const t of p.things) bits.push(`${t.count} × ${t.name}`);
+  for (const t of p.things) {
+    const configuration = t.filmConfiguration;
+    const specs = t.size ? saySize(t.size) : configuration && [
+      filmRuntime(configuration.runtime),
+      ...configuredFilmFormats(configuration),
+      'usb' in configuration && configuration.usb && 'USB drive',
+    ].filter(Boolean).join(' · ');
+    bits.push(`${t.count} × ${t.name}${specs ? ` (${specs})` : ''}`);
+  }
   for (const c of p.conditions) bits.push(`${c.count} ${c.detail}`);
   return bits.length === 0 ? 'No promise set' : bits.join(', ');
 }
@@ -206,7 +227,7 @@ export function freshElement(type: ElementType): {
     case 'deliverable': return { mode: 'promised', count: 1, body: null, detail: null };
     /* A question starts with wording, because the database refuses a blank
      * one: an unlabelled input on a public page cannot be answered. */
-    case 'ask': return { mode: 'shown', count: null, body: 'Your question', detail: null };
+    case 'ask': return { mode: 'shown', count: null, body: DEFAULT_PACKAGE_QUESTION, detail: null };
     case 'session': return { mode: 'promised', count: 2, body: null, detail: 'Outfits' };
     case 'print': return { mode: 'promised', count: 1, body: null, detail: null };
     /*

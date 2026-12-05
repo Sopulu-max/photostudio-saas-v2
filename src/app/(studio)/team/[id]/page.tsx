@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import { PersonAvatar } from '@/components/PersonAvatar';
 import { whoIsAsking } from '@/weave/studio';
-import { facesFor, readMember, workOf } from '@/weave/team/actions';
+import { readMember, workOf } from '@/weave/team/actions';
+import { avatarUrls } from '@/weave/people/avatarStorage';
 import { sayDone, sayLoad, worksHere } from '@/weave/team/shape';
 import { sayWhen } from '@/weave/bookings/shape';
 
@@ -41,7 +43,7 @@ export default async function MemberPage({
   if (!member) notFound();
 
   /* The bucket is private, so the URL is minted at the moment of looking. */
-  const faces = await facesFor([member.avatarPath]);
+  const faces = await avatarUrls(who.studioId, [member.avatarPath]);
   const face = member.avatarPath ? faces.get(member.avatarPath) ?? null : null;
 
   /*
@@ -61,14 +63,7 @@ export default async function MemberPage({
     <div className="q-page q-page-narrow">
       <header className="q-page-header">
         <div className="q-row q-row-sm">
-          <span className="q-face q-face-lg">
-            {face
-              /* eslint-disable-next-line @next/next/no-img-element */
-              ? <img src={face} alt="" />
-              /* Initials, not a silhouette: a studio knows its own people by
-               * name, and a grey head says nothing about anybody. */
-              : <span className="q-face-bare">{member.name.slice(0, 1)}</span>}
-          </span>
+          <PersonAvatar name={member.name} url={face} large />
 
           <span className="q-stack q-stack-xs">
             <h1 className="q-page-title">{member.name}</h1>

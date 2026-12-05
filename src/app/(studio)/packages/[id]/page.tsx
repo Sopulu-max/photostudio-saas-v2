@@ -6,7 +6,11 @@ import { isPublished } from '@/weave/packages/shape';
 import { mediaForPackages } from '@/weave/packages/media';
 import { elementsForPackages } from '@/weave/packages/elementActions';
 import { deliverables } from '@/weave/deliverables/actions';
-import { PackageOffer } from '@/components/PackageOffer';
+import { deliverableSamples } from '@/weave/deliverables/queries';
+import { includedDeliverableIds } from '@/weave/packages/elements';
+import { ArrowUpRight } from 'lucide-react';
+import { CustomerPackagePage } from '@/app/s/[slug]/[packageId]/CustomerPackagePage';
+import { myStudioFront } from '@/weave/bookings/requests';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,19 +34,21 @@ export default async function PackagePage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  if (!await whoIsAsking()) redirect('/login');
+  const who = await whoIsAsking();
+  if (!who) redirect('/login');
 
   const { id } = await params;
 
   /* All at once: none of these needs the package row, only the id in the
    * URL, and a chain of round trips is what the press was waiting on. */
-  const [pack, media, elements, catalogue] = await Promise.all([
-    onePackage(id), mediaForPackages([id]), elementsForPackages([id]), deliverables(),
+  const [pack, media, elements, catalogue, front] = await Promise.all([
+    onePackage(id), mediaForPackages([id]), elementsForPackages([id]), deliverables(), myStudioFront(),
   ]);
   if (!pack) notFound();
+  const samples = await deliverableSamples(who.studioId, includedDeliverableIds(elements));
 
   return (
-    <div className="q-page q-page-narrow">
+    <div className="q-page q-page-wide">
       <header className="q-page-header">
         <div>
           {/* The studio's own name for it, exactly as typed. */}
@@ -53,20 +59,17 @@ export default async function PackagePage({
           </p>
         </div>
 
-        <Link className="q-btn q-btn-secondary q-btn-sm" href={`/packages/${pack.id}/edit`}>
-          Change
-        </Link>
+        <div className="q-package-work-actions">
+          {isPublished(pack) && front?.slug && <Link className="q-btn q-btn-secondary q-btn-sm q-package-next"
+            href={`/s/${front.slug}/${pack.id}`}>View published package <ArrowUpRight size={15} aria-hidden="true" /></Link>}
+          <Link className="q-btn q-btn-primary q-btn-sm" href={`/packages/${pack.id}/edit`}>Edit package</Link>
+        </div>
       </header>
 
-      <PackageOffer
-        name={pack.name}
-        about={pack.about ?? ''}
-        price={pack.price === null ? '' : String(pack.price / 100)}
-        currency={pack.currency}
-        elements={elements}
-        media={media}
-        catalogue={catalogue}
-      />
+      <CustomerPackagePage studioName={who.studioName} packageId={pack.id} content={{
+        name: pack.name, about: pack.about ?? '', price: pack.price === null ? '' : String(pack.price / 100),
+        currency: pack.currency, elements, media, catalogue, productSamples: samples,
+      }} />
     </div>
   );
 }

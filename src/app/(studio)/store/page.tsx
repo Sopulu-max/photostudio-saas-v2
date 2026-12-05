@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { whoIsAsking } from '@/weave/studio';
 import { priceLists } from '@/weave/store/actions';
+import { readDeliverables } from '@/weave/deliverables/queries';
 import { roomScenes } from '@/weave/store/scenes';
 import { sayShopfront, theShopfront } from '@/weave/store/front';
 import { Shopfront } from './Shopfront';
@@ -25,8 +26,8 @@ export default async function StorePage() {
   const who = await whoIsAsking();
   if (!who) redirect('/login');
 
-  const [lists, scenes, front] = await Promise.all([
-    priceLists(), roomScenes(), theShopfront(),
+  const [lists, scenes, front, products] = await Promise.all([
+    priceLists(), roomScenes(), theShopfront(), readDeliverables(who.studioId),
   ]);
 
   const things = lists.reduce((n, list) => n + list.products.length, 0);
@@ -48,7 +49,7 @@ export default async function StorePage() {
           pictureUrl={front.samplePictureUrl}
           galleryName={front.sampleGalleryName}
         />
-        <PriceLists lists={lists} />
+        <PriceLists lists={lists} catalogue={products} />
         <RoomScenes scenes={scenes} />
       </div>
     </div>

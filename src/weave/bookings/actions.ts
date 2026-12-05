@@ -3,10 +3,11 @@
 import { revalidatePath } from 'next/cache';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
+import { avatarUrls } from '@/weave/people/avatarStorage';
 import { galleryForAcceptedJob } from '@/weave/packages/accepting';
 import { invoiceFrom, paymentFrom } from '@/weave/payments/forms';
 import { INVOICE_TOKEN } from '@/weave/payments/shape';
-import { COLUMNS, MAX_PACKAGE_QUANTITY, type Board, type BookingCard, type PackageQuantity, type Turn } from './shape';
+import { COLUMNS, MAX_PACKAGE_QUANTITY, type Board, type BookingListEntry, type PackageAnswer, type PackageQuantity, type Turn } from './shape';
 
 /**
  * Bookings, read as a board.
@@ -16,7 +17,7 @@ import { COLUMNS, MAX_PACKAGE_QUANTITY, type Board, type BookingCard, type Packa
  * not approved, has not paid — and a board that shows those beside your own
  * work misreports the day's load every time it is looked at.
  */
-export async function bookingsHeld(): Promise<BookingCard[]> {
+export async function bookingsHeld({ includeAvatars = false } = {}): Promise<BookingListEntry[]> {
   const who = await whoIsAsking();
   if (!who) return [];
 
@@ -35,8 +36,9 @@ export async function bookingsHeld(): Promise<BookingCard[]> {
    */
   const { data, error } = await db
     .from('bookings')
-    .select('id, wants, turn, occasion, occasion_on, scheduled_for, at, client:people(name)')
+    .select('id, wants, turn, occasion, occasion_on, scheduled_for, at, client:people(name, avatar_path)')
     .eq('studio_id', who.studioId)
+    .eq('client.studio_id', who.studioId)
     .not('accepted_at', 'is', null)
     .order('created_at', { ascending: false });
 
@@ -49,13 +51,15 @@ export async function bookingsHeld(): Promise<BookingCard[]> {
     id: string; wants: string | null; turn: Turn;
     occasion: string | null; occasion_on: string | null;
     scheduled_for: string | null; at: string | null;
-    client: { name: string } | null;
+    client: { name: string; avatar_path: string | null } | null;
   }[];
 
-  const cards: BookingCard[] = rows.map((r) => ({
+  const faces = includeAvatars ? await avatarUrls(who.studioId, rows.map((row) => row.client?.avatar_path ?? null)) : null;
+  const cards = rows.map((r) => ({
     id: r.id,
     wants: r.wants,
     clientName: r.client?.name ?? null,
+    avatarUrl: faces?.get(r.client?.avatar_path ?? '') ?? null,
     turn: r.turn,
     occasion: r.occasion,
     occasionOn: r.occasion_on,
@@ -271,6 +275,7 @@ export type BookingDetail = {
   clientId: string | null;
   clientName: string | null;
   wants: string | null;
+  packageAnswers: PackageAnswer[];
   turn: Turn;
   occasion: string | null;
   occasionOn: string | null;
@@ -286,7 +291,7 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
 
   const [booking, log] = await Promise.all([
     db.from('bookings')
-      .select('id, wants, turn, occasion, occasion_on, scheduled_for, at, created_at, client_id, client:people(name)')
+      .select('id, wants, package_answers, turn, occasion, occasion_on, scheduled_for, at, created_at, client_id, client:people(name)')
       .eq('id', id)
       .eq('studio_id', who.studioId)
       .maybeSingle(),
@@ -305,7 +310,7 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
   if (!booking.data) return null;
 
   const row = booking.data as unknown as {
-    id: string; wants: string | null; turn: Turn;
+    id: string; wants: string | null; package_answers: PackageAnswer[]; turn: Turn;
     occasion: string | null; occasion_on: string | null;
     scheduled_for: string | null; at: string | null;
     created_at: string; client_id: string | null; client: { name: string } | null;
@@ -316,6 +321,7 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
     clientId: row.client_id,
     clientName: row.client?.name ?? null,
     wants: row.wants,
+    packageAnswers: row.package_answers,
     turn: row.turn,
     occasion: row.occasion,
     occasionOn: row.occasion_on,

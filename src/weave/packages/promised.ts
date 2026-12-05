@@ -1,6 +1,7 @@
 import { weave as db } from '@/weave/db';
-import type { PackageElement } from './elements';
-import type { Deliverable } from '@/weave/deliverables/shape';
+import { questionsIn, type PackageElement, type PackageQuestion } from './elements';
+import { physicalSize, type Deliverable } from '@/weave/deliverables/shape';
+import { readDeliverables } from '@/weave/deliverables/queries';
 
 /**
  * What a package promises, read off its elements.
@@ -17,9 +18,11 @@ type Row = {
   count: number | null; body: string | null; detail: string | null;
   answer_kind: PackageElement['answerKind'];
   media_id: string | null; position: number;
+  film_configuration: PackageElement['filmConfiguration'];
+  size_width_mm: number | null; size_height_mm: number | null;
 };
 
-const SELECT = 'id, package_id, type, mode, deliverable_id, count, body, detail, answer_kind, media_id, position';
+const SELECT = 'id, package_id, type, mode, deliverable_id, count, body, detail, answer_kind, media_id, position, film_configuration, size_width_mm, size_height_mm';
 
 /** Every element of these packages, in the order a client meets them. */
 export async function elementsOf(
@@ -38,7 +41,18 @@ export async function elementsOf(
     deliverableId: r.deliverable_id, count: r.count, body: r.body, detail: r.detail,
     answerKind: r.answer_kind,
     mediaId: r.media_id, position: r.position,
+    filmConfiguration: r.film_configuration,
+    size: physicalSize({ widthMm: r.size_width_mm, heightMm: r.size_height_mm }),
   }));
+}
+
+export async function questionsForPackage(studioId: string, packageId: string): Promise<PackageQuestion[]> {
+  const { data, error } = await db.from('package_elements').select('id, type, body, answer_kind')
+    .eq('studio_id', studioId).eq('package_id', packageId).eq('type', 'ask')
+    .order('position', { ascending: true }).order('created_at', { ascending: true });
+  if (error) throw new Error('Could not read the package questions. Try again.');
+  return questionsIn(((data ?? []) as Pick<Row, 'id' | 'type' | 'body' | 'answer_kind'>[])
+    .map(({ id, type, body, answer_kind }) => ({ id, type, body, answerKind: answer_kind })));
 }
 
 /**
@@ -47,22 +61,6 @@ export async function elementsOf(
  * Read here rather than through the deliverables action, which is a
  * `'use server'` endpoint and takes no studio id by design.
  */
-export async function catalogueOf(studioId: string): Promise<Deliverable[]> {
-  const { data, error } = await db.from('deliverables')
-    .select('id, name, kind, width_mm, height_mm, shown_as, position')
-    .eq('studio_id', studioId)
-    .order('position', { ascending: true })
-    .order('created_at', { ascending: true });
-
-  if (error) {
-    console.error('Could not read the catalogue:', error);
-    return [];
-  }
-  return (data ?? []).map((r) => ({
-    id: r.id as string, name: r.name as string,
-    kind: r.kind as Deliverable['kind'],
-    widthMm: r.width_mm as number | null, heightMm: r.height_mm as number | null,
-    shownAs: r.shown_as as Deliverable['shownAs'],
-    position: r.position as number,
-  }));
+export function catalogueOf(studioId: string, ids?: string[]): Promise<Deliverable[]> {
+  return readDeliverables(studioId, ids);
 }

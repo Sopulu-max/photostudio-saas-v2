@@ -8,6 +8,7 @@ import { whoIsAsking } from '@/weave/studio';
 import type {
   ClientGalleryCollection, GalleryActivity, GalleryDesign, GallerySummary, GalleryTemplate, LockedGallery, PublicGallery,
 } from './shape';
+import { refreshGallery } from './revalidate';
 import { designFrom, readTemplate, writeSections } from './seeding';
 
 const BUCKET = 'weave-files';
@@ -87,11 +88,22 @@ export async function assertVisitorCanUseGalleryFile(
 /** The galleries made from one booking. */
 export async function galleriesForJob(bookingId: string): Promise<GallerySummary[]> {
   const who = await whoIsAsking();
-  if (!who) return [];
+  return who ? readGallerySummaries(who.studioId, { bookingId }) : [];
+}
 
-  const { data, error } = await db
+export async function galleryForStudio(galleryId: string): Promise<GallerySummary | null> {
+  const who = await whoIsAsking();
+  if (!who) return null;
+  const [gallery] = await readGallerySummaries(who.studioId, { galleryId });
+  return gallery ?? null;
+}
+
+async function readGallerySummaries(
+  studioId: string, filter: { bookingId: string } | { galleryId: string },
+): Promise<GallerySummary[]> {
+  const query = db
     .from('galleries')
-    .select('id, name, token, shared_at, expires_on, access_mode, may_download, cover_file_id, price_list_id, '
+    .select('id, booking_id, name, token, shared_at, expires_on, access_mode, may_download, cover_file_id, price_list_id, '
       + 'pictures_promised, '
       + 'gallery_theme, gallery_font, gallery_grid, cover_style, '
       + 'gallery_files(file_id, section_id, file:files(name, mime_type)), '
@@ -102,17 +114,19 @@ export async function galleriesForJob(bookingId: string): Promise<GallerySummary
       + 'participants:gallery_participants(id, role, status, person:people(name, email)), '
       + 'hub_requests:gallery_hub_requests(id, title, purpose, due_on, status, members:gallery_hub_members(id, submitted_at)), '
       + 'albums:gallery_albums(id, name, status, spreads:gallery_album_spreads(id))')
-    .eq('studio_id', who.studioId)
-    .eq('booking_id', bookingId)
+    .eq('studio_id', studioId);
+  const { data, error } = await ('bookingId' in filter
+    ? query.eq('booking_id', filter.bookingId)
+    : query.eq('id', filter.galleryId))
     .order('created_at', { ascending: false });
 
   if (error) {
     console.error('Failed to read the galleries:', error);
-    throw new Error('Could not read the galleries on this booking');
+    throw new Error('Could not read the galleries');
   }
 
   return ((data ?? []) as unknown as {
-    id: string; name: string; token: string; shared_at: string | null;
+    id: string; booking_id: string | null; name: string; token: string; shared_at: string | null;
     expires_on: string | null; access_mode: 'link' | 'code' | 'invite'; may_download: boolean;
     cover_file_id: string | null; price_list_id: string | null;
     pictures_promised: number | null;
@@ -145,6 +159,7 @@ export async function galleriesForJob(bookingId: string): Promise<GallerySummary
     albums: { id: string; name: string; status: 'draft' | 'review' | 'approved'; spreads: { id: string }[] }[];
   }[]).map((g) => ({
     id: g.id,
+    bookingId: g.booking_id,
     name: g.name,
     token: g.token,
     sharedAt: g.shared_at,
@@ -210,20 +225,33 @@ export async function galleriesForJob(bookingId: string): Promise<GallerySummary
 export async function galleryActivityForJob(bookingId: string): Promise<GalleryActivity[]> {
   const who = await whoIsAsking();
   if (!who) return [];
-  const [{ data: galleries, error: galleryError }, { data: events, error: eventError }, { data: orders }] = await Promise.all([
-    db.from('galleries').select('id').eq('studio_id', who.studioId).eq('booking_id', bookingId),
+  const { data, error } = await db.from('galleries').select('id')
+    .eq('studio_id', who.studioId).eq('booking_id', bookingId);
+  if (error) throw new Error('Could not read gallery activity');
+  return readGalleryActivity(who.studioId, (data ?? []).map((gallery) => gallery.id));
+}
+
+export async function galleryActivityForStudio(galleryId: string): Promise<GalleryActivity | undefined> {
+  const who = await whoIsAsking();
+  if (!who) return undefined;
+  const [activity] = await readGalleryActivity(who.studioId, [galleryId]);
+  return activity;
+}
+
+async function readGalleryActivity(studioId: string, ids: string[]): Promise<GalleryActivity[]> {
+  if (!ids.length) return [];
+  const [{ data: events, error: eventError }, { data: orders, error: orderError }] = await Promise.all([
     db.from('events').select('id, subject_id, action, at, actor:people(name)')
-      .eq('studio_id', who.studioId).eq('subject_type', 'gallery').order('at', { ascending: false }),
-    db.from('orders').select('gallery_id').eq('studio_id', who.studioId).eq('booking_id', bookingId),
+      .eq('studio_id', studioId).eq('subject_type', 'gallery').in('subject_id', ids).order('at', { ascending: false }),
+    db.from('orders').select('gallery_id').eq('studio_id', studioId).in('gallery_id', ids),
   ]);
-  if (galleryError || eventError) throw new Error('Could not read gallery activity');
-  const galleryIds = new Set((galleries ?? []).map((gallery) => gallery.id));
+  if (eventError || orderError) throw new Error('Could not read gallery activity');
   const orderCount = new Map<string, number>();
   (orders ?? []).forEach((order) => {
     if (order.gallery_id) orderCount.set(order.gallery_id, (orderCount.get(order.gallery_id) ?? 0) + 1);
   });
   const result = new Map<string, GalleryActivity>();
-  galleryIds.forEach((id) => result.set(id, {
+  ids.forEach((id) => result.set(id, {
     galleryId: id, opens: 0, downloads: 0, comments: 0, favourites: 0, collectionAdds: 0, selectionsSubmitted: 0,
     orders: orderCount.get(id) ?? 0, recent: [],
   }));
@@ -271,7 +299,7 @@ export async function galleryTemplates(): Promise<GalleryTemplate[]> {
 
 /** Save the reusable gallery structure without copying this booking's client facts. */
 export async function saveGalleryAsTemplate(input: {
-  galleryId: string; bookingId: string; name: string;
+  galleryId: string; bookingId?: string | null; name: string;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -307,18 +335,18 @@ export async function saveGalleryAsTemplate(input: {
     studio_id: who.studioId, subject_type: 'gallery', subject_id: input.galleryId,
     action: 'saved_as_template', actor_id: who.personId, payload: { template: template.id, name },
   });
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 /**
- * Make a gallery from the files already chosen on this booking.
+ * Make a studio gallery. When linked to a booking, copy the chosen files.
  *
  * Seeded from the studio's own choices because that is what choosing is for —
  * but copied in, not derived, so unchoosing a frame later cannot reach into a
  * gallery somebody is already looking at.
  */
 export async function makeGallery(input: {
-  bookingId: string;
+  bookingId?: string | null;
   name: string;
   fromChosen?: boolean;
   templateId?: string | null;
@@ -328,6 +356,11 @@ export async function makeGallery(input: {
 
   const name = input.name.trim();
   if (!name) throw new Error('A gallery needs a name');
+  if (input.bookingId) {
+    const { data: booking, error } = await db.from('bookings').select('id')
+      .eq('studio_id', who.studioId).eq('id', input.bookingId).maybeSingle();
+    if (error || !booking) throw new Error('Booking not found');
+  }
 
   /*
    * A template the studio picked by hand: if it cannot be read, that is a
@@ -342,7 +375,7 @@ export async function makeGallery(input: {
   const { data: gallery, error } = await db
     .from('galleries')
     .insert({
-      studio_id: who.studioId, booking_id: input.bookingId, name,
+      studio_id: who.studioId, booking_id: input.bookingId ?? null, name,
       ...designFrom(template),
     })
     .select('id')
@@ -358,21 +391,26 @@ export async function makeGallery(input: {
   });
 
   const firstSection = madeSections[0];
-  if (!firstSection) throw new Error('Could not prepare that gallery');
+  const discardIncompleteGallery = async (message: string): Promise<never> => {
+    await db.from('galleries').delete().eq('id', gallery.id).eq('studio_id', who.studioId);
+    throw new Error(message);
+  };
+  if (!firstSection) await discardIncompleteGallery('Could not prepare that gallery');
 
-  if (input.fromChosen !== false) {
-    const { data: files } = await db
+  if (input.bookingId && input.fromChosen !== false) {
+    const { data: files, error: filesError } = await db
       .from('files')
       .select('id, created_at, choices:choices(id)')
       .eq('studio_id', who.studioId)
       .eq('booking_id', input.bookingId)
       .order('created_at', { ascending: true });
+    if (filesError) await discardIncompleteGallery('Could not read the chosen booking files');
 
     const chosen = ((files ?? []) as unknown as { id: string; choices: { id: string }[] }[])
       .filter((f) => (f.choices ?? []).length > 0);
 
     if (chosen.length > 0) {
-      await db.from('gallery_files').insert(
+      const { error: attachError } = await db.from('gallery_files').insert(
         chosen.map((f, i) => ({
           studio_id: who.studioId,
           gallery_id: gallery.id,
@@ -381,6 +419,7 @@ export async function makeGallery(input: {
           position: i,
         })),
       );
+      if (attachError) await discardIncompleteGallery('Could not add the chosen booking files');
     }
   }
 
@@ -390,10 +429,10 @@ export async function makeGallery(input: {
     subject_id: gallery.id,
     action: 'made',
     actor_id: who.personId,
-    payload: { name, booking: input.bookingId },
+    payload: { name, booking: input.bookingId ?? null },
   });
 
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(gallery.id, input.bookingId);
   return { id: gallery.id };
 }
 
@@ -406,7 +445,11 @@ export async function fillGallery(input: {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
 
-  const [{ data: files }, { data: already }, { data: section }] = await Promise.all([
+  const { data: gallery } = await db.from('galleries').select('id')
+    .eq('studio_id', who.studioId).eq('id', input.galleryId).eq('booking_id', input.bookingId).maybeSingle();
+  if (!gallery) throw new Error('Gallery not found on this booking');
+
+  const [{ data: files, error: filesError }, { data: already, error: membersError }, { data: section }] = await Promise.all([
     db.from('files').select('id').eq('studio_id', who.studioId)
       .eq('booking_id', input.bookingId).order('created_at', { ascending: true }),
     db.from('gallery_files').select('file_id')
@@ -416,6 +459,7 @@ export async function fillGallery(input: {
       .maybeSingle(),
   ]);
 
+  if (filesError || membersError) throw new Error('Could not read the gallery files');
   if (!section) throw new Error('Choose a section in this gallery first');
 
   const have = new Set((already ?? []).map((r) => r.file_id));
@@ -437,7 +481,7 @@ export async function fillGallery(input: {
     throw new Error('Could not add those');
   }
   revalidatePath('/dashboard');
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 /**
@@ -449,7 +493,7 @@ export async function fillGallery(input: {
  */
 export async function shareGallery(input: {
   galleryId: string;
-  bookingId: string;
+  bookingId?: string | null;
   shared: boolean;
 }): Promise<void> {
   const who = await whoIsAsking();
@@ -476,11 +520,11 @@ export async function shareGallery(input: {
   });
 
   revalidatePath('/dashboard');
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 export async function allowDownload(input: {
-  galleryId: string; bookingId: string; may: boolean;
+  galleryId: string; bookingId?: string | null; may: boolean;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -496,20 +540,24 @@ export async function allowDownload(input: {
     studio_id: who.studioId, subject_type: 'gallery', subject_id: input.galleryId,
     action: input.may ? 'downloads_enabled' : 'downloads_disabled', actor_id: who.personId, payload: {},
   });
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 /** Add a named, independently visible portion of a gallery. */
 export async function addGallerySection(input: {
-  galleryId: string; bookingId: string; name: string;
+  galleryId: string; bookingId?: string | null; name: string;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
   const name = input.name.trim();
   if (!name) throw new Error('A section needs a name');
 
+  const { data: gallery } = await db.from('galleries').select('id')
+    .eq('studio_id', who.studioId).eq('id', input.galleryId).maybeSingle();
+  if (!gallery) throw new Error('Gallery not found');
+
   const { data: existing, error: existingError } = await db
-    .from('gallery_sections').select('id')
+    .from('gallery_sections').select('position')
     .eq('gallery_id', input.galleryId).eq('studio_id', who.studioId);
   if (existingError) throw new Error('Could not read this gallery');
 
@@ -517,7 +565,7 @@ export async function addGallerySection(input: {
     studio_id: who.studioId,
     gallery_id: input.galleryId,
     name,
-    position: (existing ?? []).length,
+    position: Math.max(-1, ...(existing ?? []).map((section) => section.position)) + 1,
   });
   if (error) throw new Error('Could not add that section');
 
@@ -525,11 +573,11 @@ export async function addGallerySection(input: {
     studio_id: who.studioId, subject_type: 'gallery', subject_id: input.galleryId,
     action: 'section_added', actor_id: who.personId, payload: { name },
   });
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 export async function setSectionVisibility(input: {
-  galleryId: string; bookingId: string; sectionId: string; visible: boolean;
+  galleryId: string; bookingId?: string | null; sectionId: string; visible: boolean;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -543,12 +591,12 @@ export async function setSectionVisibility(input: {
     action: input.visible ? 'section_shown' : 'section_hidden', actor_id: who.personId,
     payload: { section: input.sectionId },
   });
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 /** Limit one gallery section to a named invitation role, or return it to everyone. */
 export async function setSectionAudience(input: {
-  galleryId: string; bookingId: string; sectionId: string;
+  galleryId: string; bookingId?: string | null; sectionId: string;
   audienceRole: 'main_client' | 'guest' | 'vendor' | null;
 }): Promise<void> {
   const who = await whoIsAsking();
@@ -568,12 +616,12 @@ export async function setSectionAudience(input: {
     action: 'section_audience_changed', actor_id: who.personId,
     payload: { section: input.sectionId, audienceRole: input.audienceRole },
   });
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 /** Put a gallery member in a section without changing the gallery's promised set. */
 export async function moveGalleryFile(input: {
-  galleryId: string; bookingId: string; fileId: string; sectionId: string;
+  galleryId: string; bookingId?: string | null; fileId: string; sectionId: string;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -591,11 +639,11 @@ export async function moveGalleryFile(input: {
     action: 'file_moved', actor_id: who.personId,
     payload: { file: input.fileId, section: input.sectionId },
   });
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 export async function setGalleryCover(input: {
-  galleryId: string; bookingId: string; fileId: string | null;
+  galleryId: string; bookingId?: string | null; fileId: string | null;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -614,12 +662,12 @@ export async function setGalleryCover(input: {
     studio_id: who.studioId, subject_type: 'gallery', subject_id: input.galleryId,
     action: 'cover_changed', actor_id: who.personId, payload: { file: input.fileId },
   });
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 /** Set one named presentation choice for a gallery, never raw CSS supplied by a browser. */
 export async function setGalleryDesign(input: {
-  galleryId: string; bookingId: string; design: GalleryDesign;
+  galleryId: string; bookingId?: string | null; design: GalleryDesign;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -644,12 +692,12 @@ export async function setGalleryDesign(input: {
     studio_id: who.studioId, subject_type: 'gallery', subject_id: input.galleryId,
     action: 'design_changed', actor_id: who.personId, payload: input.design,
   });
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
   revalidatePath('/g/[token]', 'page');
 }
 
 export async function setGalleryExpiry(input: {
-  galleryId: string; bookingId: string; expiresOn: string | null;
+  galleryId: string; bookingId?: string | null; expiresOn: string | null;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -665,11 +713,11 @@ export async function setGalleryExpiry(input: {
     action: 'expiry_changed', actor_id: who.personId, payload: { expiresOn },
   });
   revalidatePath('/dashboard');
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 export async function setGalleryAccess(input: {
-  galleryId: string; bookingId: string; mode: 'link' | 'code' | 'invite'; code?: string;
+  galleryId: string; bookingId?: string | null; mode: 'link' | 'code' | 'invite'; code?: string;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -697,12 +745,12 @@ export async function setGalleryAccess(input: {
     studio_id: who.studioId, subject_type: 'gallery', subject_id: input.galleryId,
     action: 'access_changed', actor_id: who.personId, payload: { mode: input.mode },
   });
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 /** Invite a named participant with a revocable, opaque link. */
 export async function inviteGalleryParticipant(input: {
-  galleryId: string; bookingId: string; email: string; name?: string;
+  galleryId: string; bookingId?: string | null; email: string; name?: string;
   role: 'main_client' | 'guest' | 'vendor';
 }): Promise<{ invite: string }> {
   const who = await whoIsAsking();
@@ -725,12 +773,12 @@ export async function inviteGalleryParticipant(input: {
     action: 'participant_invited', actor_id: who.personId,
     payload: { email: input.email.trim().toLowerCase(), role: input.role },
   });
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
   return { invite };
 }
 
 export async function revokeGalleryParticipant(input: {
-  galleryId: string; bookingId: string; participantId: string;
+  galleryId: string; bookingId?: string | null; participantId: string;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -742,7 +790,7 @@ export async function revokeGalleryParticipant(input: {
     studio_id: who.studioId, subject_type: 'gallery', subject_id: input.galleryId,
     action: 'participant_revoked', actor_id: who.personId, payload: { participant: input.participantId },
   });
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 /**
@@ -1014,7 +1062,7 @@ export async function commentOnGalleryFile(input: {
 
 /** The studio asks one identified client for a bounded, submit-able selection. */
 export async function requestGallerySelection(input: {
-  galleryId: string; bookingId: string; email: string; name: string; maxItems: number; dueOn?: string | null;
+  galleryId: string; bookingId?: string | null; email: string; name: string; maxItems: number; dueOn?: string | null;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -1044,7 +1092,7 @@ export async function requestGallerySelection(input: {
     payload: { email: input.email.trim().toLowerCase(), name, maxItems: input.maxItems, dueOn },
   });
   revalidatePath('/dashboard');
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 /** Collections owned by this visitor, including requests made for them by the studio. */

@@ -16,6 +16,7 @@ const client = (over: Partial<Client> = {}): Client => ({
   name: 'Ada Okafor',
   email: null,
   phone: null,
+  avatarPath: null,
   bookings: 1,
   waiting: 0,
   next: null,

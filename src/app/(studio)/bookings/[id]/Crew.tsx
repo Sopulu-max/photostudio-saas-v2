@@ -1,7 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { useState, useTransition } from 'react';
+import { BookingCrewPicker } from '@/components/BookingCrewPicker';
 import {
   putOnBooking, takeOffBooking, type Mate, type OnIt,
 } from '@/weave/crew/actions';
@@ -21,38 +21,25 @@ import { sayCrew } from '@/weave/crew/shape';
  * The heading is the reading. A label saying "Team" over a list of names
  * would be covering for a reading that did not announce itself.
  */
-export function Crew({ bookingId, onIt, team }: {
+export function Crew({ bookingId, onIt, team, roles }: {
   bookingId: string;
   onIt: OnIt[];
   /** Everybody who works here, so somebody can be added to it. */
   team: Mate[];
+  roles: string[];
 }) {
   const [crew, setCrew] = useState(onIt);
-  const [adding, setAdding] = useState(false);
-  const [personId, setPersonId] = useState('');
-  const [role, setRole] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [working, start] = useTransition();
 
-  const free = team.filter((m) => !crew.some((c) => c.personId === m.personId));
-  const mateOf = (id: string) => team.find((m) => m.personId === id) ?? null;
-  const known = mateOf(personId)?.role ?? null;
-
-  const add = () => {
-    const mate = mateOf(personId);
-    if (!mate) return;
-    const said = (known ?? role).trim() || null;
-
+  const add = (mate: Mate) => {
     setProblem(null);
     /* Shown at once, and taken back off if the server refuses it. */
-    setCrew((was) => [...was, { personId: mate.personId, name: mate.name, role: said }]);
-    setAdding(false);
-    setPersonId('');
-    setRole('');
+    setCrew((was) => [...was, mate]);
 
     start(async () => {
       try {
-        await putOnBooking({ bookingId, personId: mate.personId, role: said });
+        await putOnBooking({ bookingId, personId: mate.personId, role: mate.role });
       } catch (err) {
         setCrew((was) => was.filter((c) => c.personId !== mate.personId));
         setProblem(err instanceof Error ? err.message : 'Could not do that');
@@ -97,64 +84,8 @@ export function Crew({ bookingId, onIt, team }: {
         </div>
       )}
 
-      {team.length === 0 ? (
-        <p className="q-empty">
-          Nobody works here yet. <Link className="q-auth-link" href="/team">Add
-          somebody</Link> to put them on a booking.
-        </p>
-      ) : adding ? (
-        <div className="q-stack q-stack-sm">
-          <div className="q-field">
-            <label className="q-label" htmlFor="mate">Team member</label>
-            <select
-              className="q-input q-input-sm" id="mate" value={personId}
-              disabled={working} onChange={(e) => setPersonId(e.target.value)}
-            >
-              <option value="">Choose somebody</option>
-              {free.map((m) => (
-                <option key={m.personId} value={m.personId}>{m.name}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="q-field">
-            <label className="q-label" htmlFor="role">Role</label>
-            <input
-              className="q-input q-input-sm" id="role"
-              value={known ?? role} disabled={working || !!known}
-              placeholder="Photographer, second shooter, video"
-              onChange={(e) => setRole(e.target.value)}
-            />
-            <span className="q-meta-sm">
-              {known
-                ? 'Already on the record. Changed on the team page.'
-                : "Goes on the person’s record, not on this booking."}
-            </span>
-          </div>
-
-          <div className="q-row q-row-sm">
-            <button
-              type="button" className="q-btn q-btn-secondary q-btn-sm"
-              onClick={add} disabled={working || !personId}
-            >
-              Add
-            </button>
-            <button
-              type="button" className="q-btn q-btn-ghost q-btn-sm" disabled={working}
-              onClick={() => { setAdding(false); setPersonId(''); setRole(''); }}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : free.length > 0 ? (
-        <button
-          type="button" className="q-btn q-btn-secondary q-btn-sm q-start-btn"
-          onClick={() => setAdding(true)} disabled={working}
-        >
-          Add team member
-        </button>
-      ) : null}
+      <BookingCrewPicker team={team} assigned={crew} roles={roles} disabled={working}
+        start={start} onAssign={add} />
 
       {problem && <p className="q-note q-note-bad">{problem}</p>}
     </section>

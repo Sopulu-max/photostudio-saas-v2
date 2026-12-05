@@ -1,10 +1,12 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState, useTransition } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { useState, useTransition } from 'react';
+import { AvatarControls } from '@/components/AvatarControls';
+import { PersonAvatar } from '@/components/PersonAvatar';
+import { SuggestedText } from '@/components/SuggestedText';
 import {
-  amendMember, placeToPutFace, recordFace, removeFace, theyLeft, theyReturned,
+  amendMember, theyLeft, theyReturned,
 } from '@/weave/team/actions';
 import { sayLeaving, worksHere, type TeamMember } from '@/weave/team/shape';
 
@@ -21,13 +23,13 @@ import { sayLeaving, worksHere, type TeamMember } from '@/weave/team/shape';
  * overwrite one — and the crew panel says it is changed on the team page, so
  * this is what that promise means.
  */
-export function EditMember({ member, face }: { member: TeamMember; face: string | null }) {
+export function EditMember({ member, face, roles }: {
+  member: TeamMember; face: string | null; roles: string[];
+}) {
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [working, start] = useTransition();
-  const picker = useRef<HTMLInputElement | null>(null);
 
   const run = (fn: () => Promise<unknown>) => {
     setProblem(null);
@@ -38,81 +40,14 @@ export function EditMember({ member, face }: { member: TeamMember; face: string 
     });
   };
 
-  /**
-   * The picture goes straight from the browser to storage.
-   *
-   * A photograph is megabytes, and sending it through a server action would
-   * put every one of them through the application's memory for nothing. The
-   * server hands out a one-shot signed URL and is told afterwards what landed.
-   */
-  async function takeFace(files: FileList | null) {
-    const file = files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setProblem('A picture, not that kind of file');
-      return;
-    }
-
-    setProblem(null);
-    setBusy(true);
-    try {
-      const supabase = createClient();
-      const { path, token } = await placeToPutFace({
-        personId: member.id, name: file.name,
-      });
-      const { error } = await supabase.storage
-        .from('weave-files').uploadToSignedUrl(path, token, file);
-      if (error) throw new Error('That picture did not upload');
-
-      await recordFace({ personId: member.id, storagePath: path });
-      router.refresh();
-    } catch (err) {
-      setProblem(err instanceof Error ? err.message : 'That picture did not go on');
-    } finally {
-      setBusy(false);
-      if (picker.current) picker.current.value = '';
-    }
-  }
-
   return (
     <div className="q-stack q-stack-md">
       <section className="q-card q-stack q-stack-sm">
         <h2 className="q-reading">Picture</h2>
         <div className="q-row q-row-sm">
-          <span className="q-face q-face-lg">
-            {face
-              /* eslint-disable-next-line @next/next/no-img-element */
-              ? <img src={face} alt="" />
-              /* Initials rather than a silhouette: a studio recognises its
-               * own people by name, and a grey head says nothing. */
-              : <span className="q-face-bare">{member.name.slice(0, 1)}</span>}
-          </span>
-
-          <span className="q-row q-row-sm">
-            <button
-              type="button" className="q-btn q-btn-secondary q-btn-sm"
-              disabled={busy || working} onClick={() => picker.current?.click()}
-            >
-              {busy ? 'Uploading' : face ? 'Replace' : 'Add a picture'}
-            </button>
-            {face && (
-              <button
-                type="button" className="q-btn q-btn-ghost q-btn-sm"
-                disabled={busy || working}
-                onClick={() => run(async () => {
-                  await removeFace({ personId: member.id });
-                  router.refresh();
-                })}
-              >
-                Remove
-              </button>
-            )}
-          </span>
-
-          <input
-            ref={picker} type="file" accept="image/*" className="q-sr-file"
-            onChange={(event) => { void takeFace(event.target.files); }}
-          />
+          <PersonAvatar name={member.name} url={face} large />
+          <AvatarControls target={{ kind: 'team', personId: member.id }}
+            hasAvatar={Boolean(member.avatarPath)} disabled={working} />
         </div>
       </section>
 
@@ -142,17 +77,11 @@ export function EditMember({ member, face }: { member: TeamMember; face: string 
             />
           </div>
 
-          <div className="q-field">
-            <label className="q-label" htmlFor="role">Role</label>
-            <input
-              className="q-input" id="role" name="role"
-              defaultValue={member.role ?? ''} disabled={working}
-              placeholder="Photographer, second shooter, video"
-            />
-            <span className="q-meta-sm">
-              Goes on the person&rsquo;s record and travels to every booking.
-            </span>
-          </div>
+          <SuggestedText
+            label="Role" name="role" placeholder="Search or enter a role" suggestions={roles}
+            defaultValue={member.role ?? ''} disabled={working}
+            hint="Shown on every booking for this team member."
+          />
 
           <div className="q-field">
             <label className="q-label" htmlFor="email">Email</label>

@@ -4,8 +4,10 @@ import { randomBytes } from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { weave as db } from '@/weave/db';
 import { galleryForAcceptedJob } from '@/weave/packages/accepting';
+import { questionsForPackage } from '@/weave/packages/promised';
 import { whoIsAsking } from '@/weave/studio';
-import type { AnsweredRequest, Request, RequestAsAsked, StudioFront } from './shape';
+import { capturePackageAnswers } from './packageAnswers';
+import type { AnsweredRequest, PackageAnswer, Request, RequestAsAsked, StudioFront } from './shape';
 
 /**
  * Work arriving from outside.
@@ -59,6 +61,7 @@ export async function requestBooking(input: {
   askedFor?: string | null;
   /** What they are asking for, if the studio publishes packages. */
   packageId?: string | null;
+  packageAnswers?: PackageAnswer[];
 }): Promise<{ token: string }> {
   const studio = await studioAtSlug(input.slug);
   if (!studio) throw new Error('That studio is not here');
@@ -77,6 +80,10 @@ export async function requestBooking(input: {
       .not('published_at', 'is', null).maybeSingle();
     if (!pack) throw new Error('That package is unavailable');
   }
+
+  const questions = input.packageId && input.packageAnswers?.length
+    ? await questionsForPackage(studio.studioId, input.packageId) : [];
+  const packageAnswers = capturePackageAnswers(questions, input.packageAnswers);
 
   const { data: person, error: personError } = await db.from('people')
     .insert({ studio_id: studio.studioId, name, email })
@@ -97,6 +104,7 @@ export async function requestBooking(input: {
     // An address of their own, so the answer has somewhere to be read.
     request_token: randomBytes(16).toString('hex'),
     package_id: input.packageId || null,
+    package_answers: packageAnswers,
   }).select('id, request_token').single();
 
   if (error || !booking) {
@@ -163,7 +171,7 @@ export async function requestsWaiting(): Promise<Request[]> {
   if (!who) return [];
 
   const { data, error } = await db.from('bookings')
-    .select('id, wants, asked_for, requested_at, created_at, request_token, client:people(name, email)')
+    .select('id, wants, package_answers, asked_for, requested_at, created_at, request_token, client:people(name, email)')
     .eq('studio_id', who.studioId)
     .not('requested_at', 'is', null)
     .is('accepted_at', null)
@@ -176,12 +184,13 @@ export async function requestsWaiting(): Promise<Request[]> {
   }
 
   return ((data ?? []) as unknown as {
-    id: string; wants: string | null; asked_for: string | null;
+    id: string; wants: string | null; package_answers: PackageAnswer[]; asked_for: string | null;
     requested_at: string | null; created_at: string; request_token: string | null;
     client: { name: string; email: string | null } | null;
   }[]).map((row) => ({
     id: row.id,
     wants: row.wants,
+    packageAnswers: row.package_answers,
     askedFor: row.asked_for,
     askedBy: row.client?.name ?? null,
     askedByEmail: row.client?.email ?? null,
@@ -201,7 +210,7 @@ export async function requestsAnswered(limit = 25): Promise<AnsweredRequest[]> {
   if (!who) return [];
 
   const { data, error } = await db.from('bookings')
-    .select('id, wants, asked_for, requested_at, created_at, accepted_at, declined_at, '
+    .select('id, wants, package_answers, asked_for, requested_at, created_at, accepted_at, declined_at, '
       + 'declined_because, request_token, client:people(name, email)')
     .eq('studio_id', who.studioId)
     .not('requested_at', 'is', null)
@@ -215,7 +224,7 @@ export async function requestsAnswered(limit = 25): Promise<AnsweredRequest[]> {
   }
 
   return ((data ?? []) as unknown as {
-    id: string; wants: string | null; asked_for: string | null;
+    id: string; wants: string | null; package_answers: PackageAnswer[]; asked_for: string | null;
     requested_at: string | null; created_at: string;
     accepted_at: string | null; declined_at: string | null; declined_because: string | null;
     request_token: string | null;
@@ -223,6 +232,7 @@ export async function requestsAnswered(limit = 25): Promise<AnsweredRequest[]> {
   }[]).map((row) => ({
     id: row.id,
     wants: row.wants,
+    packageAnswers: row.package_answers,
     askedFor: row.asked_for,
     askedBy: row.client?.name ?? null,
     askedByEmail: row.client?.email ?? null,

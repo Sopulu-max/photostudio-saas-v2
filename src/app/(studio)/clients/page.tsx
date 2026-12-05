@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { PersonAvatar } from '@/components/PersonAvatar';
 import { whoIsAsking } from '@/weave/studio';
 import { clients } from '@/weave/clients/actions';
 import { duplicatesOf, sayClient, sayClients, sayDuplicates } from '@/weave/clients/shape';
 import { money } from '@/weave/store/shape';
+import { avatarUrls } from '@/weave/people/avatarStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +26,7 @@ export default async function ClientsPage() {
   if (!who) redirect('/login');
 
   const everyone = await clients();
+  const faces = await avatarUrls(who.studioId, everyone.map((client) => client.avatarPath));
   const duplicates = duplicatesOf(everyone);
   const said = sayDuplicates(duplicates);
 
@@ -63,9 +66,12 @@ export default async function ClientsPage() {
               key={client.id}
               href={`/clients/${client.id}`}
             >
-              <span className="q-stack q-stack-xs">
-                <strong className="q-strong">{client.name}</strong>
-                <span className="q-meta">{sayClient(client)}</span>
+              <span className="q-row q-row-sm">
+                <PersonAvatar name={client.name} url={client.avatarPath ? faces.get(client.avatarPath) ?? null : null} />
+                <span className="q-stack q-stack-xs">
+                  <strong className="q-strong">{client.name}</strong>
+                  <span className="q-meta">{sayClient(client)}</span>
+                </span>
               </span>
               {client.spent > 0 && (
                 <span className="q-meta">{money(client.spent, client.currency)}</span>

@@ -52,6 +52,39 @@ async function sectionIn(galleryId: string): Promise<string> {
 }
 
 describe('galleries', () => {
+  it('registers a standalone upload once and rejects a section from another gallery', async () => {
+    const { data: galleries, error } = await db.from('galleries').insert([
+      { studio_id: studioId, name: 'Standalone' },
+      { studio_id: studioId, booking_id: bookingId, name: 'Booking gallery' },
+    ]).select('id, booking_id');
+    expect(error).toBeNull();
+    const standalone = galleries!.find((gallery) => gallery.booking_id === null)!;
+    const linked = galleries!.find((gallery) => gallery.booking_id === bookingId)!;
+    const [sectionId, unrelatedSectionId] = await Promise.all([sectionIn(standalone.id), sectionIn(linked.id)]);
+    const path = `${studioId}/galleries/${standalone.id}/test.jpg`;
+    const args = {
+      p_studio_id: studioId, p_gallery_id: standalone.id, p_section_id: sectionId, p_person_id: null,
+      p_path: path, p_name: 'test.jpg', p_mime: 'image/jpeg', p_bytes: 20,
+    };
+
+    const invalid = await db.rpc('attach_gallery_upload', { ...args, p_section_id: unrelatedSectionId });
+    expect(invalid.error?.message).toContain('Gallery section not found');
+    const before = await db.from('files').select('id').eq('studio_id', studioId).eq('storage_path', path);
+    expect(before.data).toEqual([]);
+
+    const first = await db.rpc('attach_gallery_upload', args);
+    const retry = await db.rpc('attach_gallery_upload', args);
+    expect(first.error).toBeNull();
+    expect(retry.error).toBeNull();
+    expect(retry.data).toBe(first.data);
+    const [file, members] = await Promise.all([
+      db.from('files').select('booking_id').eq('studio_id', studioId).eq('id', first.data).single(),
+      db.from('gallery_files').select('file_id,section_id').eq('studio_id', studioId).eq('gallery_id', standalone.id),
+    ]);
+    expect(file.data?.booking_id).toBeNull();
+    expect(members.data).toEqual([{ file_id: first.data, section_id: sectionId }]);
+  });
+
   it('gets an unguessable link without being asked', async () => {
     const { data, error } = await db
       .from('galleries')
@@ -125,6 +158,7 @@ describe('galleries', () => {
 
 describe('how a gallery says itself', () => {
   const g = (over: Partial<GallerySummary> = {}): GallerySummary => ({
+    bookingId: null,
     id: 'a', name: 'Selects', token: 't', sharedAt: null, expiresOn: null,
     accessMode: 'link', mayDownload: true, howMany: 12, picturesPromised: null, coverFileId: null,
     design: { theme: 'paper', font: 'modern', grid: 'story', coverStyle: 'single' },

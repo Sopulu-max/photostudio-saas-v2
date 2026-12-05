@@ -1,24 +1,21 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import {
   addPriceList, addProduct, addProductVariant, removeProduct, removeProductVariant,
 } from '@/weave/store/actions';
 import { Reveal } from '@/components/Reveal';
-import { money, saySize, type PriceList, type ProductKind, type ShownAs } from '@/weave/store/shape';
+import { categoryLabel, type Deliverable } from '@/weave/deliverables/shape';
+import { money, saySize, type PriceList } from '@/weave/store/shape';
 
 /**
  * Price lists, and what is on them.
  *
- * `kind` offers exactly two choices because the engine does exactly two things:
- * a digital thing is fulfilled by handing over the file, a physical thing has
- * to be made and sent. Lustre or matte, 8x10 or 20x30, album or canvas - all of
- * that is the studio's own word in the name, and the engine has no opinion.
- *
  * The page reads as a price list — a name, a rule, a figure — and every form
  * that makes or changes one waits behind a line until it is wanted.
  */
-export function PriceLists({ lists }: { lists: PriceList[] }) {
+export function PriceLists({ lists, catalogue }: { lists: PriceList[]; catalogue: Deliverable[] }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [working, start] = useTransition();
 
@@ -44,7 +41,9 @@ export function PriceLists({ lists }: { lists: PriceList[] }) {
               {list.products.map((p) => (
                 <div key={p.id} className="q-ware">
                   <div className="q-ware-head">
-                    <span className="q-ware-name">{p.name}</span>
+                    {p.deliverableId ? (
+                      <Link className="q-ware-name q-product-source" href={`/deliverables/${p.deliverableId}`}>{p.name}</Link>
+                    ) : <span className="q-ware-name">{p.name}</span>}
                     <span className="q-ware-rule" aria-hidden="true" />
                     <span className="q-num q-ware-price">{money(p.price, p.currency)}</span>
                     <button
@@ -57,7 +56,7 @@ export function PriceLists({ lists }: { lists: PriceList[] }) {
                   </div>
 
                   <span className="q-ware-kind">
-                    {p.kind === 'digital' ? 'Digital file' : 'Printed and shipped'}
+                    {p.kind === 'digital' ? 'Digital file' : 'Physical item'}
                     {p.size && ` · ${saySize(p.size)}`}
                   </span>
 
@@ -118,82 +117,45 @@ export function PriceLists({ lists }: { lists: PriceList[] }) {
             </div>
           )}
 
-          <Reveal says="Add product">
+          {catalogue.length === 0 ? (
+            <Link className="q-btn q-btn-secondary q-btn-sm q-self-start" href="/deliverables">Add a deliverable</Link>
+          ) : <Reveal says="Add product">
             {(done) => (
               <form
                 className="q-row q-row-sm"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const form = new FormData(e.currentTarget);
-                  const name = String(form.get('name') ?? '').trim();
+                  const deliverableId = String(form.get('deliverableId') ?? '');
                   const major = Number(form.get('price'));
-                  const kind = String(form.get('kind') ?? 'physical') as ProductKind;
-                  const shownAs = String(form.get('shownAs') ?? 'print') as ShownAs;
-                  const wIn = String(form.get('widthIn') ?? '').trim();
-                  const hIn = String(form.get('heightIn') ?? '').trim();
-                  if (!name) { setProblem('Enter a product name.'); return; }
+                  if (!deliverableId) { setProblem('Choose a deliverable.'); return; }
                   if (!Number.isFinite(major) || major < 0) {
                     setProblem('Enter a valid price.'); return;
                   }
-                  if ((wIn === '') !== (hIn === '')) {
-                    setProblem('Give both measurements, or neither.'); return;
-                  }
-                  /*
-                   * Typed in inches because that is how a studio talks about a
-                   * print, stored in millimetres because integers do not drift.
-                   * The name is never read for this — the studio states it.
-                   */
-                  const toMm = (v: string) => Math.round(Number(v) * 25.4);
-                  const widthMm = wIn === '' ? null : toMm(wIn);
-                  const heightMm = hIn === '' ? null : toMm(hIn);
-                  if (widthMm !== null && (!Number.isFinite(widthMm) || !Number.isFinite(heightMm!))) {
-                    setProblem('Those measurements are not numbers.'); return;
-                  }
                   run(async () => {
-                    // Typed in whole units, stored in minor ones.
                     await addProduct({
-                      priceListId: list.id, name, kind, price: Math.round(major * 100),
-                      widthMm, heightMm, shownAs,
+                      priceListId: list.id, deliverableId, price: Math.round(major * 100),
                     });
                     done();
                   });
                 }}
               >
-                <input
-                  className="q-input" name="name" autoFocus disabled={working}
-                  placeholder="Product name"
-                />
-                <select className="q-input q-input-sm" name="kind" disabled={working}>
-                  <option value="physical">Printed and shipped</option>
-                  <option value="digital">Digital file</option>
+                <select className="q-input" name="deliverableId" aria-label="Deliverable" required defaultValue="" disabled={working}>
+                  <option value="" disabled>Choose a deliverable</option>
+                  {catalogue.map((product) => (
+                    <option key={product.id} value={product.id}>{product.name} · {categoryLabel(product.category)}</option>
+                  ))}
                 </select>
                 <input
                   className="q-input q-input-sm" name="price" type="number" min="0" step="0.01"
-                  placeholder="Price" disabled={working}
+                  aria-label="Price (NGN)" placeholder="Price (NGN)" required disabled={working}
                 />
-                {/*
-                  * Optional, and the only thing that lets a client see it on a
-                  * wall before buying. Left blank it behaves exactly as before.
-                  */}
-                <input
-                  className="q-input q-input-sm" name="widthIn" type="number" min="0.5" step="0.5"
-                  placeholder="Width in" disabled={working}
-                />
-                <input
-                  className="q-input q-input-sm" name="heightIn" type="number" min="0.5" step="0.5"
-                  placeholder="Height in" disabled={working}
-                />
-                <select className="q-input q-input-sm" name="shownAs" disabled={working}>
-                  <option value="print">A print</option>
-                  <option value="framed">Framed</option>
-                  <option value="canvas">On canvas</option>
-                </select>
                 <button className="q-btn q-btn-secondary q-btn-sm" type="submit" disabled={working}>
                   Add
                 </button>
               </form>
             )}
-          </Reveal>
+          </Reveal>}
         </section>
       ))}
 

@@ -3,16 +3,8 @@ import type { GalleryDesign } from '@/weave/galleries/shape';
 /**
  * What a studio offers, and what it promises.
  *
- * A PACKAGE IS THE GALLERY. Not a description of one and not a thing that
- * makes one: the empty shape a client buys is the same shape that arrives
- * full. It carries the gallery's own appearance, and acceptance inherits it.
- *
- * It did not, for a while. Acceptance copied ONE INTEGER — how many pictures
- * — and the gallery was then born out of a separate gallery template with its
- * own sections and its own look. The squares a studio laid out and the
- * squares a client later opened were two different sets of squares that
- * happened to agree on a number. Templates are gone; the package performs
- * that act itself.
+ * The public offer has its own presentation and inclusions. The package also
+ * carries fulfillment defaults for a gallery opened when a booking is accepted.
  */
 
 export type Package = {
@@ -27,7 +19,9 @@ export type Package = {
    * counted off the slots now — see `promisesOf`. The column survives one
    * more deploy, read by nothing.
    */
-  /** The shape of the gallery this package makes, carried on the package. */
+  /** Whether accepting a booking with this package opens a gallery. */
+  galleryOnAcceptance?: boolean;
+  /** The starting appearance of a gallery opened from this package. */
   design: GalleryDesign;
   /** What a client may be sold from that gallery. Null means nothing. */
   priceListId: string | null;
@@ -52,23 +46,6 @@ export function isPublished(p: Package): boolean {
  * `sayShape` was here too, naming the gallery template a package pointed at.
  * There are no templates.
  */
-
-/**
- * How big to draw each container.
- *
- * A promise of four and a promise of four hundred are different pictures, and
- * both should be drawn in full — four large squares say "these are yours",
- * four hundred small marks say "that many". Capping the count and writing
- * "+376 more" would turn the shape back into a number with a label, which is
- * the thing a reading must never be.
- */
-export type SlotSize = 'large' | 'medium' | 'small';
-
-export function slotSize(promised: number): SlotSize {
-  if (promised <= 8) return 'large';
-  if (promised <= 48) return 'medium';
-  return 'small';
-}
 
 /**
  * How full a gallery is against what was promised.

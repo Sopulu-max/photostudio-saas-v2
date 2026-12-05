@@ -8,11 +8,12 @@ import type { Package } from './shape';
 
 /* One literal, deliberately: split with `+` and the typed client stops being
  * able to parse it, falling back to GenericStringError for every row. */
-const SELECT = 'id, name, about, price, currency, gallery_theme, gallery_font, gallery_grid, cover_style, may_download, price_list_id, published_at, position';
+const SELECT = 'id, name, about, price, currency, gallery_on_acceptance, gallery_theme, gallery_font, gallery_grid, cover_style, may_download, price_list_id, published_at, position';
 
 type Row = {
   id: string; name: string; about: string | null; price: number | null;
   currency: string;
+  gallery_on_acceptance: boolean;
   gallery_theme: GalleryDesign['theme']; gallery_font: GalleryDesign['font'];
   gallery_grid: GalleryDesign['grid']; cover_style: GalleryDesign['coverStyle'];
   may_download: boolean; price_list_id: string | null;
@@ -26,7 +27,7 @@ function shape(r: Row): Package {
     about: r.about,
     price: r.price,
     currency: r.currency,
-    /* The gallery's own shape, on the package, because they are one thing. */
+    galleryOnAcceptance: r.gallery_on_acceptance,
     design: {
       theme: r.gallery_theme, font: r.gallery_font,
       grid: r.gallery_grid, coverStyle: r.cover_style,
@@ -133,7 +134,8 @@ export async function amendPackage(input: {
   name?: string;
   about?: string | null;
   price?: number | null;
-  /** The shape of the gallery this package makes. Any part of it. */
+  galleryOnAcceptance?: boolean;
+  /** The gallery's fulfillment defaults. */
   design?: Partial<GalleryDesign>;
   mayDownload?: boolean;
   priceListId?: string | null;
@@ -149,6 +151,7 @@ export async function amendPackage(input: {
   }
   if (input.about !== undefined) patch.about = input.about?.trim() || null;
   if (input.price !== undefined) patch.price = input.price;
+  if (input.galleryOnAcceptance !== undefined) patch.gallery_on_acceptance = input.galleryOnAcceptance;
 
   if (input.design?.theme !== undefined) patch.gallery_theme = input.design.theme;
   if (input.design?.font !== undefined) patch.gallery_font = input.design.font;
@@ -178,6 +181,9 @@ export async function amendPackage(input: {
   if (error) throw new Error('Could not change that package');
 
   revalidatePath('/packages');
+  revalidatePath('/packages/[id]', 'page');
+  revalidatePath('/packages/[id]/edit', 'page');
+  revalidatePath('/s/[slug]/[packageId]', 'page');
 }
 
 /**
@@ -199,6 +205,10 @@ export async function setPackageOffered(input: {
   if (error) throw new Error('Could not do that');
 
   revalidatePath('/packages');
+  revalidatePath(`/packages/${input.packageId}`);
+  revalidatePath(`/packages/${input.packageId}/edit`);
+  revalidatePath('/s/[slug]', 'page');
+  revalidatePath('/s/[slug]/[packageId]', 'page');
 }
 
 export async function removePackage(input: { packageId: string }): Promise<void> {

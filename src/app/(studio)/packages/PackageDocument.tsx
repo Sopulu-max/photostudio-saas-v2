@@ -1,28 +1,26 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import Link from 'next/link';
+import { useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { Grip, MessageSquare, Search, Type } from 'lucide-react';
+import { InclusionFilmVisual, CatalogueProductVisual } from '@/components/PackageInclusion';
+import { Artwork } from '@/components/ProductPreview';
+import type { PackageElementDrop } from '@/components/PackageOffer';
 import { createClient } from '@/lib/supabase/client';
 import { addElement } from '@/weave/packages/elementActions';
 import { placeToPutPackageMedia, recordPackageMedia } from '@/weave/packages/media';
-import type { ElementType } from '@/weave/packages/elements';
-import { hangs, saySize, type Deliverable } from '@/weave/deliverables/shape';
+import type { PackageElement } from '@/weave/packages/elements';
+import { configuredFilmFormats, FILM_FORMAT_DETAILS } from '@/weave/deliverables/highlightFilm';
+import { categoryLabel, DELIVERABLE_CATEGORIES, offeredSizes, saySize, sizeKey, type Deliverable,
+  type DeliverableCategory, type DeliverableSample } from '@/weave/deliverables/shape';
+import { useDeliverableDrag, type Point } from './useDeliverableDrag';
 
 /**
  * What can go into a package.
  *
- * Only the palette. There was a list of element rows under this, where the
- * adding, reordering and removing happened — a second copy of the package
- * written out as labels, which a studio had to read alongside the package
- * itself and keep straight. The package edits itself now, so this side has
- * one booking: hand over the things that can go on it.
+ * The palette adds items to the package by click or drag.
  *
- * The deliverables ARE the studio's catalogue. A package points at one and
- * says how many, so nobody spells "8x10 framed" twice and the engine knows
- * whether it is posted or handed over. They are drawn HERE exactly as they
- * are drawn on the Deliverables page — the same shelf, the same objects at
- * the same size. They were chips with a 20px mark on them, at which size a
- * framed print and a file are the same grey smudge; the drawing is the whole
- * point of drawing them, and shrinking it threw the point away.
+ * A package points at a product in the studio catalog and says how many.
  *
  * EVERYTHING HERE IS DRAGGABLE, and was already drawn as though it were:
  * `q-pal-one` has carried `cursor: grab` since it was written, so the palette
@@ -40,48 +38,84 @@ import { hangs, saySize, type Deliverable } from '@/weave/deliverables/shape';
  * gallery holds, the way a page holds paragraphs, so they are here from the
  * first minute and the catalogue is for what a studio actually decided on.
  */
-const SLOTS: { type: ElementType; label: string }[] = [
-  { type: 'picture', label: 'Images' },
-  { type: 'video', label: 'Film' },
+export type DeliveryChoice = {
+  key: string;
+  name: string;
+  spec?: string;
+  category: DeliverableCategory | null;
+  search?: string;
+  visual: ReactNode;
+  item: PackageElementDrop;
+};
+
+const MEDIA_CHOICES: DeliveryChoice[] = [
+  { key: 'picture', name: 'Digital photos', category: 'photography', search: 'image photograph photography',
+    visual: <span className="q-workbench-photo-stack"><span className="q-package-inclusion-photo"><Artwork composition="coast" /></span></span>,
+    item: { type: 'picture', deliverableId: null } },
+  { key: 'video', name: 'Film', category: 'video', visual: <InclusionFilmVisual shape="landscape" />,
+    item: { type: 'video', deliverableId: null } },
 ];
 
-/** Said on the package itself, to sell it. Nothing here is received. */
-const TELLING: { type: ElementType; label: string }[] = [
-  { type: 'text', label: 'Text' },
-  { type: 'ask', label: 'Question' },
-];
-
-/** The deliverable drawn as the object it is, the same as on the shelf. */
-function Obj({ d }: { d: Deliverable }) {
-  if (d.kind === 'digital') return <span className="q-del-file" aria-hidden="true" />;
-  return (
-    <span
-      className={`q-del-obj q-del-as-${d.shownAs ?? 'print'}`}
-      aria-hidden="true"
-      style={hangs(d)
-        ? { ['--q-del-ratio' as string]: `${d.widthMm} / ${d.heightMm}` }
-        : undefined}
-    />
-  );
+function catalogueChoices(product: Deliverable, samples?: DeliverableSample[]): DeliveryChoice[] {
+  const formats = product.highlightFilm?.formats ?? [];
+  const sample = samples?.find((one) => one.kind === 'image');
+  const search = categoryLabel(product.category);
+  const item = { type: 'deliverable', deliverableId: product.id } as const;
+  if (formats.length > 0) {
+    return formats.map((film) => ({
+      key: `${product.id}:${film}`, name: product.name, category: product.category, spec: FILM_FORMAT_DETAILS[film].ratio,
+      search: `${search} ${FILM_FORMAT_DETAILS[film].name}`,
+      visual: <CatalogueProductVisual product={product} format={film} sample={sample} />, item: { ...item, film },
+    }));
+  }
+  const sizes = offeredSizes(product);
+  return (sizes.length > 0 ? sizes : [undefined]).map((size) => ({
+    key: size ? `${product.id}:${size.widthMm}:${size.heightMm}` : product.id, name: product.name,
+    spec: size ? saySize(size) ?? undefined : undefined, search, category: product.category,
+    visual: <CatalogueProductVisual product={size ? { ...product, ...size } : product} sample={sample} />,
+    item: { ...item, size },
+  }));
 }
 
+export function matchesChoice(element: PackageElement, item: PackageElementDrop): boolean {
+  if (element.mode !== 'promised' || element.type !== item.type || element.deliverableId !== item.deliverableId) return false;
+  if (sizeKey(element.size) !== sizeKey(item.size)) return false;
+  return item.film ? Boolean(element.filmConfiguration && configuredFilmFormats(element.filmConfiguration).includes(item.film))
+    : !element.filmConfiguration;
+}
+
+/** Said on the package itself, to sell it. Nothing here is received. */
+const TELLING = [
+  { type: 'text', label: 'Add text', Icon: Type },
+  { type: 'ask', label: 'Add question', Icon: MessageSquare },
+] as const;
+
 export function PackageDocument({
-  packageId, catalogue, working, onAddDeliverable, onAddElement,
+  section, packageId, catalogue, productSamples, elements, working, lifted, libraryRef, returning, overLibrary, mediaInput,
+  onAdd, onPlace, onMove, onRelease, onUploading,
 }: {
+  section: 'presentation' | 'included';
   packageId: string;
   catalogue: Deliverable[];
   working: boolean;
-  /*
-   * Handed up rather than written here. The designer holds the elements, so
-   * it can show the addition at once instead of both halves waiting on the
-   * server and the click looking ignored.
-   */
-  onAddDeliverable: (d: Deliverable) => void;
-  onAddElement: (type: ElementType) => void;
+  productSamples: Record<string, DeliverableSample[]>;
+  elements: PackageElement[];
+  lifted: DeliveryChoice | null;
+  onAdd: (item: PackageElementDrop) => void;
+  libraryRef: Ref<HTMLElement>;
+  returning: boolean;
+  overLibrary: boolean;
+  mediaInput: RefObject<HTMLInputElement | null>;
+  onUploading: (uploading: boolean) => void;
+  onPlace: (choice: DeliveryChoice, from: Point) => void;
+  onMove: (choice: DeliveryChoice, point: Point) => void;
+  onRelease: (choice: DeliveryChoice | null, point: Point) => void;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  const picker = useRef<HTMLInputElement | null>(null);
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState<DeliverableCategory | 'all' | null>('all');
+  const picker = mediaInput;
+  const bindDrag = useDeliverableDrag(onMove, onRelease);
 
   /**
    * A picture, in one gesture: upload it, then place it.
@@ -95,7 +129,7 @@ export function PackageDocument({
     if (!file) return;
 
     setProblem(null);
-    setAdding(true);
+    onUploading(true);
     try {
       const supabase = createClient();
       const { path, token } = await placeToPutPackageMedia({ packageId, name: file.name });
@@ -118,120 +152,94 @@ export function PackageDocument({
     } catch (err) {
       setProblem(err instanceof Error ? err.message : 'That picture did not go on');
     } finally {
-      setAdding(false);
+      onUploading(false);
       if (picker.current) picker.current.value = '';
     }
   }
 
-  return (
+  if (section === 'presentation') return (
     <div className="q-doc">
-      {/*
-        * PROMISED AND SHOWN, which is the one distinction in a package and
-        * the words the data model already uses for it. The headings were
-        * "Deliverables" and "Elements" — one of them naming a table and the
-        * other naming nothing a photographer says.
-        */}
-      <p className="q-label">Promised</p>
-      <div className="q-pal">
-        {SLOTS.map((s) => (
-          <button
-            key={s.type} type="button" className="q-pal-one q-pal-slot" disabled={working}
-            onClick={() => onAddElement(s.type)}
-            draggable={!working}
+      <h3 className="q-label">Add content</h3>
+      <div className="q-package-content-tools">
+        <input ref={picker} type="file" accept="image/*,video/*" className="q-sr-file"
+          onChange={(event) => { void takePicture(event.target.files); }} />
+        {TELLING.map((t) => (
+          <button key={t.type} type="button" className="q-btn q-btn-secondary q-btn-sm q-package-next" disabled={working}
+            onClick={() => onAdd({ type: t.type, deliverableId: null })} draggable={!working}
             onDragStart={(event) => {
-              event.dataTransfer.setData(
-                'application/x-weave-element',
-                JSON.stringify({ type: s.type, deliverableId: null }),
-              );
+              event.dataTransfer.setData('application/x-weave-element', JSON.stringify({ type: t.type, deliverableId: null }));
               event.dataTransfer.effectAllowed = 'copy';
-            }}
-          >
-            <span className="q-pal-name">{s.label}</span>
+            }}>
+            <t.Icon size={16} aria-hidden="true" />{t.label}
           </button>
         ))}
-        <button
-          type="button" className="q-pal-one q-pal-slot" disabled={working}
-          onClick={() => onAddElement('session')}
-          draggable={!working}
-          onDragStart={(event) => {
-            event.dataTransfer.setData(
-              'application/x-weave-element',
-              JSON.stringify({ type: 'session', deliverableId: null }),
-            );
-            event.dataTransfer.effectAllowed = 'copy';
-          }}
-        >
-          <span className="q-pal-name">Session</span>
-        </button>
       </div>
+      {problem && <p className="q-note q-note-bad" role="alert">{problem}</p>}
+    </div>
+  );
 
-      {catalogue.length === 0 ? (
-        <p className="q-hint">
-          No deliverables. The prints, frames and albums a studio makes are
-          added on the Deliverables page.
-        </p>
-      ) : (
-        <div className="q-shelf q-shelf-pal">
-          {catalogue.map((d) => (
-            <button
-              key={d.id} type="button" className="q-del q-del-grab"
-              disabled={working}
-              onClick={() => onAddDeliverable(d)}
-              draggable={!working}
-              onDragStart={(event) => {
-                /* What was picked up, read on the other side of the drop. */
-                event.dataTransfer.setData(
-                  'application/x-weave-element',
-                  JSON.stringify({ type: 'deliverable', deliverableId: d.id }),
-                );
-                event.dataTransfer.effectAllowed = 'copy';
-              }}
-            >
-              <span className="q-del-stage"><Obj d={d} /></span>
-              {/* The studio's own word, exactly as typed. */}
-              <span className="q-del-name">{d.name}</span>
-              <span className="q-del-sub">
-                {d.kind === 'digital' ? 'File' : saySize(d) ?? 'No size set'}
-              </span>
-            </button>
+  const query = search.trim().toLowerCase();
+  const library = [...MEDIA_CHOICES, ...catalogue.flatMap((product) => catalogueChoices(product, productSamples[product.id]))]
+    .sort((a, b) => categoryLabel(a.category).localeCompare(categoryLabel(b.category)));
+  const categories = (Object.keys(DELIVERABLE_CATEGORIES) as DeliverableCategory[])
+    .filter((key) => library.some((choice) => choice.category === key));
+  const filters: (DeliverableCategory | 'all' | null)[] = ['all', ...categories];
+  if (library.some((choice) => choice.category === null)) filters.push(null);
+  const choices = library.filter((choice) => (category === 'all' || choice.category === category) &&
+    `${choice.name} ${choice.spec ?? ''} ${choice.search ?? ''}`.toLowerCase().includes(query));
+
+  return (
+    <section className="q-package-deliverable-picker" aria-labelledby="package-library-title" ref={libraryRef}
+      data-returning={returning || undefined} data-over={overLibrary || undefined}>
+      <div className="q-package-library-heading">
+        <h3 id="package-library-title" className="q-package-workbench-title">Deliverable library</h3>
+        <Link className="q-package-manage-link" href="/deliverables">Manage deliverables</Link>
+      </div>
+      <p className="q-package-library-guide">
+        {returning ? (overLibrary ? 'Release to remove one' : 'Drop here to remove one') : 'Click to add, or drag between the library and Included.'}
+      </p>
+      <div className="q-package-library-tools">
+        <div className="q-package-library-filters" role="group" aria-label="Deliverable category">
+          {filters.map((filter) => (
+            <button key={filter ?? 'uncategorized'} type="button" className="q-package-library-filter" aria-pressed={filter === category}
+              onClick={() => setCategory(filter)}>{filter === 'all' ? 'All' : categoryLabel(filter)}</button>
           ))}
         </div>
-      )}
-
-      <p className="q-label q-label-2">Shown</p>
-      <div className="q-pal">
-        {/* A photograph has to come from somewhere before it can go on. */}
-        <button
-          type="button" className="q-pal-one q-pal-plain"
-          disabled={working || adding}
-          onClick={() => picker.current?.click()}
-        >
-          <span className="q-pal-name">{adding ? 'Adding…' : 'Photograph'}</span>
-        </button>
-        <input
-          ref={picker} type="file" accept="image/*,video/*" className="q-sr-file"
-          onChange={(event) => { void takePicture(event.target.files); }}
-        />
-        {TELLING.map((t) => (
-          <button
-            key={t.type} type="button" className="q-pal-one q-pal-plain" disabled={working}
-            onClick={() => onAddElement(t.type)}
-            draggable={!working}
-            onDragStart={(event) => {
-              event.dataTransfer.setData(
-                'application/x-weave-element',
-                JSON.stringify({ type: t.type, deliverableId: null }),
-              );
-              event.dataTransfer.effectAllowed = 'copy';
-            }}
-          >
-            <span className="q-pal-name">{t.label}</span>
-          </button>
-        ))}
+        <label className="q-package-picker-search">
+          <Search size={16} aria-hidden="true" />
+          <input type="search" aria-label="Search deliverables" placeholder="Search"
+            value={search} onChange={(event) => setSearch(event.target.value)} />
+        </label>
       </div>
-      <p className="q-hint">Drag onto the package, or click to add.</p>
-
-      {problem && <p className="q-note q-note-bad">{problem}</p>}
-    </div>
+      {choices.length === 0 ? <p className="q-meta q-package-contents-empty">No matching deliverables.</p> : (
+        <ul className="q-package-deliverable-options">
+          {choices.map((choice) => {
+            const { key, name, spec, visual, item } = choice;
+            const included = elements.reduce((total, element) => total + (matchesChoice(element, item) ? element.count ?? 0 : 0), 0);
+            return (
+            <li key={key}>
+              <button type="button" className="q-package-add-option" disabled={included >= 100_000}
+                data-kind={choice.category ?? 'uncategorized'} data-lifted={lifted?.key === key || undefined}
+                aria-label={`Add ${name}${spec ? ` (${spec})` : ''}`}
+                {...bindDrag(choice, (event) => {
+                  const box = event.currentTarget.getBoundingClientRect();
+                  onPlace(choice, { x: box.x + box.width / 2, y: box.y + box.height / 3 });
+                })}>
+                <span className="q-package-add-visual" aria-hidden="true">
+                  {visual}
+                </span>
+                <span className="q-package-add-grip" aria-hidden="true"><Grip size={17} /></span>
+                <span className="q-package-add-caption">
+                  <span className="q-package-add-label">{name}</span>
+                  {included > 0 && <span className="q-package-editor-spec">×{included}</span>}
+                  {spec && <span className="q-package-add-spec q-package-editor-spec">{spec}</span>}
+                </span>
+              </button>
+            </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }

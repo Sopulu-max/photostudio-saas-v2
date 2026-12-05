@@ -1,3 +1,5 @@
+import type { AnswerKind } from '@/weave/packages/elements';
+
 /**
  * What a booking is, and what the board's columns are.
  *
@@ -58,6 +60,8 @@ export type BookingCard = {
   at: string | null;
 };
 
+export type BookingListEntry = BookingCard & { avatarUrl: string | null };
+
 /**
  * When a booking happens, said as a statement.
  *
@@ -89,6 +93,7 @@ export type Board = { turn: Turn; heading: string; absent: string; bookings: Boo
 export type Request = {
   id: string;
   wants: string | null;
+  packageAnswers: PackageAnswer[];
   /** The date they asked for. Not a schedule — nothing is in the diary yet. */
   askedFor: string | null;
   askedBy: string | null;
@@ -96,6 +101,14 @@ export type Request = {
   requestedAt: string;
   /** Where the asker reads the answer. The studio sends them here. */
   token: string | null;
+};
+
+/** The wording and reply captured together at submission. */
+export type PackageAnswer = {
+  questionId: string;
+  prompt: string;
+  kind: AnswerKind;
+  value: string;
 };
 
 /**

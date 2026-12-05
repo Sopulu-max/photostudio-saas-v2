@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { InvoiceReceipts } from '@/components/InvoiceReceipts';
+import { AvatarControls } from '@/components/AvatarControls';
+import { PersonAvatar } from '@/components/PersonAvatar';
 import { whoIsAsking } from '@/weave/studio';
 import { readClient, workFor } from '@/weave/clients/actions';
 import { sayClient } from '@/weave/clients/shape';
@@ -8,6 +10,7 @@ import { money } from '@/weave/store/shape';
 import { sayWhen } from '@/weave/bookings/shape';
 import { clientInvoices } from '@/weave/payments/queries';
 import { invoiceBalance } from '@/weave/payments/shape';
+import { avatarUrls } from '@/weave/people/avatarStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,14 +42,20 @@ export default async function ClientPage({
 
   const [client, work, invoices] = await Promise.all([readClient(id), workFor(id), clientInvoices(id)]);
   if (!client) notFound();
+  const faces = await avatarUrls(who.studioId, [client.avatarPath]);
+  const face = client.avatarPath ? faces.get(client.avatarPath) ?? null : null;
 
   return (
     <div className="q-page q-page-narrow">
-      <header className="q-page-header">
-        <div>
-          <h1 className="q-page-title">{client.name}</h1>
-          <p className="q-page-subtitle">{sayClient(client)}</p>
+      <header className="q-page-header q-row">
+        <div className="q-row q-row-sm">
+          <PersonAvatar name={client.name} url={face} large />
+          <div>
+            <h1 className="q-page-title">{client.name}</h1>
+            <p className="q-page-subtitle">{sayClient(client)}</p>
+          </div>
         </div>
+        <AvatarControls target={{ kind: 'client', personId: client.id }} hasAvatar={Boolean(client.avatarPath)} />
       </header>
 
       <div className="q-stack q-stack-md">

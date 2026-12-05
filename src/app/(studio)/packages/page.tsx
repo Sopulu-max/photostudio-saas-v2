@@ -1,4 +1,6 @@
 import { redirect } from 'next/navigation';
+import Link from 'next/link';
+import { Plus } from 'lucide-react';
 import { whoIsAsking } from '@/weave/studio';
 import { packages } from '@/weave/packages/actions';
 import { mediaForPackages } from '@/weave/packages/media';
@@ -51,6 +53,9 @@ export default async function PackagesPage() {
           <h1 className="q-page-title">Packages</h1>
           <p className="q-page-subtitle">{said}</p>
         </div>
+        <Link href="/packages/new" className="q-btn q-btn-primary q-package-next">
+          <Plus size={17} aria-hidden="true" /> New package
+        </Link>
       </header>
 
       <Packages

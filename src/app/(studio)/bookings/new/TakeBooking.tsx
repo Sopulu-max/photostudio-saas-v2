@@ -4,18 +4,16 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition, type FormEvent } from 'react';
 import { InvoiceFields } from '@/components/InvoiceFields';
+import { SuggestedText } from '@/components/SuggestedText';
 import { createBooking } from '@/weave/bookings/actions';
-import type { Package } from '@/weave/packages/shape';
-import type { PackageElement } from '@/weave/packages/elements';
-import type { PackageMedia } from '@/weave/packages/media';
-import type { Deliverable } from '@/weave/deliverables/shape';
 import type { Mate } from '@/weave/crew/actions';
-import type { Client } from '@/weave/clients/shape';
+import type { ClientMatch } from '@/weave/clients/shape';
 import { priceForInvoice } from '@/weave/payments/shape';
 import { MAX_PACKAGE_QUANTITY, type PackageQuantity } from '@/weave/bookings/shape';
 import { money } from '@/weave/store/shape';
-import { PickPackage } from './PickPackage';
-import { PickCrew, type Staffing } from './PickCrew';
+import { PickClient } from './PickClient';
+import { PickPackage, type PackageChoice } from './PickPackage';
+import { PickCrew } from './PickCrew';
 
 /**
  * Taking a booking.
@@ -33,22 +31,19 @@ import { PickCrew, type Staffing } from './PickCrew';
  * somebody wants after writing a booking down is the booking.
  */
 export function TakeBooking({
-  catalogue, elements, deliverables, media, team, clients, day, today,
+  catalogue, team, occasions, roles, day, today,
 }: {
-  catalogue: Package[];
+  catalogue: PackageChoice[];
   /** Who works here, so a booking can be staffed as it is written down. */
   team: Mate[];
-  clients: Pick<Client, 'id' | 'name' | 'email' | 'phone'>[];
+  occasions: string[];
+  roles: string[];
   /** A day already chosen, when the calendar sent somebody here. */
   day: string;
   today: string;
-  /* What each package is made of, so its promise can be counted here. */
-  elements: PackageElement[];
-  deliverables: Deliverable[];
-  media: PackageMedia[];
 }) {
   const router = useRouter();
-  const [clientId, setClientId] = useState('');
+  const [existingClient, setExistingClient] = useState<ClientMatch | null>(null);
   const [clientName, setClientName] = useState('');
   const [clientEmail, setClientEmail] = useState('');
   const [clientPhone, setClientPhone] = useState('');
@@ -57,21 +52,36 @@ export function TakeBooking({
   const [on, setOn] = useState(day);
   const [at, setAt] = useState('');
   const [packages, setPackages] = useState<PackageQuantity[]>([]);
-  const [crew, setCrew] = useState<Staffing[]>([]);
+  const [crew, setCrew] = useState<Mate[]>([]);
   const [wants, setWants] = useState('');
   const [withInvoice, setWithInvoice] = useState(false);
   const [withPayment, setWithPayment] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [working, start] = useTransition();
+  const [creatingTeamMember, startCreatingTeamMember] = useTransition();
   const bookingKey = useRef<string | null>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
 
-  const existingClient = clients.find((client) => client.id === clientId);
   const packageLines = packages.flatMap((line) => {
     const pack = catalogue.find((item) => item.id === line.packageId);
-    return pack ? [{ name: pack.name, unitMinor: pack.price, currency: pack.currency, quantity: line.quantity }] : [];
+    return pack ? [{
+      packageId: pack.id, name: pack.name, unitMinor: pack.price, currency: pack.currency, quantity: line.quantity,
+    }] : [];
   });
   const price = priceForInvoice(packageLines);
   const issueNow = withInvoice && price.source !== 'unavailable';
+
+  const selectClient = (client: ClientMatch | null) => {
+    if (!client && !existingClient) {
+      nameInput.current?.focus();
+      return;
+    }
+    setExistingClient(client);
+    setClientName(client?.name ?? '');
+    setClientEmail(client?.email ?? '');
+    setClientPhone(client?.phone ?? '');
+    setProblem(null);
+  };
 
   const adjustPackage = (packageId: string, delta: -1 | 1) => {
     setPackages((current) => {
@@ -88,6 +98,7 @@ export function TakeBooking({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (working || creatingTeamMember) return;
     if (!clientName.trim()) {
       setProblem('A booking needs somebody it is for.');
       return;
@@ -114,7 +125,7 @@ export function TakeBooking({
         const result = await createBooking({
           bookingId,
           billing,
-          clientId: clientId || null,
+          clientId: existingClient?.id ?? null,
           clientName,
           clientEmail: clientEmail || null,
           clientPhone: clientPhone || null,
@@ -124,7 +135,7 @@ export function TakeBooking({
           on: on || null,
           at: at || null,
           packages,
-          crew,
+          crew: crew.map(({ personId, role }) => ({ personId, role })),
         });
         if ('problem' in result) {
           if (result.problem.includes('must match the package price')) {
@@ -156,32 +167,13 @@ export function TakeBooking({
       <section className="q-stack">
         <h2 className="q-reading">Client</h2>
 
-        {clients.length > 0 && (
-          <label className="q-auth-field">
-            <span className="q-label">Client record</span>
-            <select className="q-input" value={clientId} disabled={working} onChange={(event) => {
-              const selected = clients.find((client) => client.id === event.target.value);
-              setClientId(event.target.value);
-              setClientName(selected?.name ?? '');
-              setClientEmail(selected?.email ?? '');
-              setClientPhone(selected?.phone ?? '');
-              setProblem(null);
-            }}>
-              <option value="">Add new client</option>
-              {clients.map((client) => (
-                <option key={client.id} value={client.id}>
-                  {[client.name, client.email, client.phone].filter(Boolean).join(' · ')}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        <PickClient client={existingClient} disabled={working} onSelect={selectClient} />
 
         {!existingClient && (
           <label className="q-auth-field">
             <span className="q-label">Name</span>
             <input
-              className="q-input" value={clientName} autoFocus required disabled={working}
+              ref={nameInput} className="q-input" value={clientName} autoFocus required disabled={working}
               onChange={(e) => { setClientName(e.target.value); setProblem(null); }}
             />
           </label>
@@ -248,10 +240,8 @@ export function TakeBooking({
       {/*
         * WHAT IT IS FOR, in the studio's own words.
         *
-        * Free text and never a list. The system before last hardcoded
-        * birthday and wedding, and this project spent a year dissolving that.
-        * Nothing in the engine behaves differently for one than another, so
-        * nothing here earns a fixed set of values.
+        * The suggestions supply common wording. The booking holds the text
+        * entered in the field.
         *
         * Its day is kept apart from the day the studio works, because they
         * come apart: a pre-wedding session, a christening shot the day after.
@@ -261,14 +251,11 @@ export function TakeBooking({
         * field labelled "Occasion", which names the same thing twice.
         */}
       <section className="q-stack">
-        <label className="q-auth-field">
-          <span className="q-label">Occasion</span>
-          <input
-            className="q-input" value={occasion} disabled={working}
-            placeholder="Wedding, naming ceremony, headshots"
-            onChange={(e) => { setOccasion(e.target.value); setProblem(null); }}
-          />
-        </label>
+        <SuggestedText
+          label="Occasion" placeholder="Search or enter an occasion" suggestions={occasions}
+          value={occasion} disabled={working}
+          onChange={(next) => { setOccasion(next); setProblem(null); }}
+        />
 
         <label className="q-auth-field">
           <span className="q-label">Occasion date</span>
@@ -310,9 +297,11 @@ export function TakeBooking({
         <h2 className="q-reading">Team</h2>
         <PickCrew
           team={team}
+          roles={roles}
           staffing={crew}
           onChange={(next) => { setProblem(null); setCrew(next); }}
-          disabled={working}
+          disabled={working || creatingTeamMember}
+          start={startCreatingTeamMember}
         />
         {team.length > 0 && crew.length === 0 && (
           <span className="q-auth-hint">
@@ -321,43 +310,22 @@ export function TakeBooking({
         )}
       </section>
 
-      {/*
-        * No heading over this one. "Client" and "Date and time" name a group
-        * of fields that would otherwise be unattributed; "Booking" named the
-        * whole page, which the title already does.
-        */}
-      <section className="q-stack">
-
-      {/*
-        * What they are booking. A studio defines what it sells through
-        * packages, so this is the thing being chosen — and a package is what
-        * gives the gallery its shape and its promised count.
-        *
-        * The whole catalogue, not only what is published: a package still
-        * being written can be booked over the phone, it is just not an offer
-        * a stranger may take.
-        */}
-      <div className="q-auth-field">
-        <span className="q-label">Packages</span>
+      <section className="q-stack q-stack-sm" aria-labelledby="new-booking-packages">
+        <h2 className="q-reading" id="new-booking-packages">Packages</h2>
         <PickPackage
           catalogue={catalogue}
-          elements={elements}
-          deliverables={deliverables}
-          media={media}
-          selection={packages}
+          selection={packageLines}
           onAdjust={adjustPackage}
           disabled={working}
         />
         {catalogue.length > 0 && (
-          <span className="q-auth-hint" aria-live="polite">
+          <p className="q-note" aria-live="polite">
             {packages.length === 0 && 'No packages selected.'}
             {packages.length > 0 && price.source === 'packages' && `${money(price.totalMinor, price.currency)} package total`}
             {packages.length > 0 && price.source === 'quote' && price.pricedSubtotal > 0
               && `${money(price.pricedSubtotal, price.currency)} priced subtotal`}
-          </span>
+          </p>
         )}
-      </div>
-
       </section>
 
       <section className="q-card q-stack q-stack-sm" aria-labelledby="new-booking-payments">
@@ -384,7 +352,7 @@ export function TakeBooking({
       {problem && <p className="q-note q-note-bad" role="alert">{problem}</p>}
 
       <div className="q-row q-row-sm">
-        <button className="q-btn q-btn-primary" type="submit" disabled={working}>
+        <button className="q-btn q-btn-primary" type="submit" disabled={working || creatingTeamMember}>
           {working ? 'Saving booking' : issueNow ? 'Save booking and issue invoice' : 'Start booking'}
         </button>
         <Link className="q-btn q-btn-ghost" href="/bookings">Cancel</Link>

@@ -1,8 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { refreshGallery } from '@/weave/galleries/revalidate';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
+import { readDeliverables } from '@/weave/deliverables/queries';
 import {
   assertVisitorCanUseGalleryFile, visitorCanAccessGallery, visitorPersonForGallery, type GalleryVisitorGate,
 } from '@/weave/galleries/actions';
@@ -13,6 +15,47 @@ function asSize(w: number | null, h: number | null): Size | null {
   return w !== null && h !== null ? { widthMm: w, heightMm: h } : null;
 }
 
+type ProductIdentity = { name: string; kind: ProductKind };
+type PrintDetails = { shown_as: ShownAs | null; width_mm: number | null; height_mm: number | null };
+type Linked<T> = T & { deliverable: (T & { studio_id: string }) | null };
+type PriceListRow = {
+  id: string; name: string; is_default: boolean;
+  products: (Linked<ProductIdentity & PrintDetails> & {
+    id: string; deliverable_id: string | null; price: number; currency: string; position: number;
+    variants: { id: string; name: string; price_delta: number; position: number;
+      width_mm: number | null; height_mm: number | null }[];
+  })[];
+};
+
+const PRICE_LIST_SELECT = 'id, name, is_default, products(id, deliverable_id, name, kind, price, currency, position, shown_as, width_mm, height_mm, deliverable:deliverables(studio_id, name, kind, shown_as, width_mm, height_mm), variants:product_variants(id, name, price_delta, position, width_mm, height_mm))';
+
+function linkedProduct<T>(row: Linked<T>, studioId: string) {
+  return row.deliverable?.studio_id === studioId ? row.deliverable : null;
+}
+
+function shapePriceList(list: PriceListRow, studioId: string): PriceList {
+  return {
+    id: list.id,
+    name: list.name,
+    isDefault: list.is_default,
+    products: list.products.sort((a, b) => a.position - b.position).map((product) => {
+      const linked = linkedProduct<ProductIdentity & PrintDetails>(product, studioId);
+      const details = linked ?? product;
+      return {
+        id: product.id, name: details.name, kind: details.kind, price: product.price,
+        currency: product.currency, position: product.position,
+        deliverableId: linked ? product.deliverable_id : null,
+        shownAs: details.shown_as ?? 'print',
+        size: asSize(details.width_mm, details.height_mm),
+        variants: product.variants.sort((a, b) => a.position - b.position).map((variant) => ({
+          id: variant.id, name: variant.name, priceDelta: variant.price_delta, position: variant.position,
+          size: asSize(variant.width_mm, variant.height_mm),
+        })),
+      };
+    }),
+  };
+}
+
 /* ------------------------------------------------------------ the studio's */
 
 export async function priceLists(): Promise<PriceList[]> {
@@ -21,8 +64,9 @@ export async function priceLists(): Promise<PriceList[]> {
 
   const { data, error } = await db
     .from('price_lists')
-    .select('id, name, is_default, products(id, name, kind, price, currency, position, shown_as, width_mm, height_mm, variants:product_variants(id, name, price_delta, position, width_mm, height_mm))')
+    .select(PRICE_LIST_SELECT)
     .eq('studio_id', who.studioId)
+    .eq('products.studio_id', who.studioId)
     .order('created_at', { ascending: true });
 
   if (error) {
@@ -30,28 +74,7 @@ export async function priceLists(): Promise<PriceList[]> {
     throw new Error('Could not read what is for sale');
   }
 
-  return ((data ?? []) as unknown as {
-    id: string; name: string; is_default: boolean;
-    products: {
-      id: string; name: string; kind: ProductKind; price: number; currency: string; position: number;
-      shown_as: ShownAs; width_mm: number | null; height_mm: number | null;
-      variants: { id: string; name: string; price_delta: number; position: number;
-        width_mm: number | null; height_mm: number | null }[];
-    }[];
-  }[]).map((l) => ({
-    id: l.id,
-    name: l.name,
-    isDefault: l.is_default,
-    products: (l.products ?? []).sort((a, b) => a.position - b.position).map((product) => ({
-      ...product,
-      shownAs: product.shown_as,
-      size: asSize(product.width_mm, product.height_mm),
-      variants: (product.variants ?? []).sort((a, b) => a.position - b.position).map((variant) => ({
-        id: variant.id, name: variant.name, priceDelta: variant.price_delta, position: variant.position,
-        size: asSize(variant.width_mm, variant.height_mm),
-      })),
-    })),
-  }));
+  return (data as unknown as PriceListRow[]).map((list) => shapePriceList(list, who.studioId));
 }
 
 export async function addPriceList(input: { name: string }): Promise<{ id: string }> {
@@ -73,46 +96,31 @@ export async function addPriceList(input: { name: string }): Promise<{ id: strin
 
 export async function addProduct(input: {
   priceListId: string;
-  name: string;
-  kind: ProductKind;
+  deliverableId: string;
   price: number;
   currency?: string;
-  /** Stated, never parsed from the name. Omitted means it cannot be previewed. */
-  widthMm?: number | null;
-  heightMm?: number | null;
-  shownAs?: ShownAs;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
 
-  const name = input.name.trim();
-  if (!name) throw new Error('Something for sale needs a name');
   if (!Number.isFinite(input.price) || input.price < 0) throw new Error('That price is not a price');
 
-  /*
-   * Both measurements or neither. Half a size cannot be drawn, and letting
-   * one through would put a row in the table the preview has to guess about.
-   */
-  const w = input.widthMm ?? null;
-  const h = input.heightMm ?? null;
-  if ((w === null) !== (h === null)) throw new Error('Give both measurements, or neither');
-  if (w !== null && (w < 10 || w > 10_000 || h! < 10 || h! > 10_000)) {
-    throw new Error('Those measurements are not a print');
-  }
-
-  const { count } = await db
-    .from('products')
-    .select('id', { count: 'exact', head: true })
-    .eq('price_list_id', input.priceListId);
+  const [{ data: list }, [product], { count }] = await Promise.all([
+    db.from('price_lists').select('id').eq('id', input.priceListId)
+      .eq('studio_id', who.studioId).maybeSingle(),
+    readDeliverables(who.studioId, [input.deliverableId]),
+    db.from('products').select('id', { count: 'exact', head: true })
+      .eq('price_list_id', input.priceListId).eq('studio_id', who.studioId),
+  ]);
+  if (!list) throw new Error('That price list is not in this studio');
+  if (!product) throw new Error('Choose a deliverable from this studio');
 
   const { error } = await db.from('products').insert({
     studio_id: who.studioId,
     price_list_id: input.priceListId,
-    width_mm: w,
-    height_mm: h,
-    shown_as: input.shownAs ?? 'print',
-    name,
-    kind: input.kind,
+    deliverable_id: product.id,
+    name: product.name,
+    kind: product.kind,
     price: Math.round(input.price),
     currency: input.currency ?? 'NGN',
     position: count ?? 0,
@@ -164,7 +172,7 @@ export async function removeProductVariant(input: { variantId: string }): Promis
 
 /** Point a gallery at a price list, or take the shop out of it. */
 export async function sellFrom(input: {
-  galleryId: string; bookingId: string; priceListId: string | null;
+  galleryId: string; bookingId?: string | null; priceListId: string | null;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -176,7 +184,7 @@ export async function sellFrom(input: {
     .eq('studio_id', who.studioId);
 
   if (error) throw new Error('Could not change that');
-  revalidatePath(`/bookings/${input.bookingId}`);
+  refreshGallery(input.galleryId, input.bookingId);
 }
 
 /* ------------------------------------------------------------- the client's */
@@ -185,7 +193,7 @@ export async function sellFrom(input: {
 export async function whatIsForSale(token: string): Promise<PriceList | null> {
   const { data: gallery } = await db
     .from('galleries')
-    .select('id, price_list_id, token, shared_at, expires_on, access_mode, access_code_hash')
+    .select('id, studio_id, price_list_id, token, shared_at, expires_on, access_mode, access_code_hash')
     .eq('token', token)
     .maybeSingle();
 
@@ -195,36 +203,15 @@ export async function whatIsForSale(token: string): Promise<PriceList | null> {
 
   const { data, error } = await db
     .from('price_lists')
-    .select('id, name, is_default, products(id, name, kind, price, currency, position, shown_as, width_mm, height_mm, variants:product_variants(id, name, price_delta, position, width_mm, height_mm))')
+    .select(PRICE_LIST_SELECT)
     .eq('id', gallery.price_list_id)
+    .eq('studio_id', gallery.studio_id)
+    .eq('products.studio_id', gallery.studio_id)
     .maybeSingle();
 
   if (error || !data) return null;
 
-  const l = data as unknown as {
-    id: string; name: string; is_default: boolean;
-    products: {
-      id: string; name: string; kind: ProductKind; price: number; currency: string; position: number;
-      shown_as: ShownAs; width_mm: number | null; height_mm: number | null;
-      variants: { id: string; name: string; price_delta: number; position: number;
-        width_mm: number | null; height_mm: number | null }[];
-    }[];
-  };
-
-  return {
-    id: l.id,
-    name: l.name,
-    isDefault: l.is_default,
-    products: (l.products ?? []).sort((a, b) => a.position - b.position).map((product) => ({
-      ...product,
-      shownAs: product.shown_as,
-      size: asSize(product.width_mm, product.height_mm),
-      variants: (product.variants ?? []).sort((a, b) => a.position - b.position).map((variant) => ({
-        id: variant.id, name: variant.name, priceDelta: variant.price_delta, position: variant.position,
-        size: asSize(variant.width_mm, variant.height_mm),
-      })),
-    })),
-  };
+  return shapePriceList(data as unknown as PriceListRow, gallery.studio_id);
 }
 
 /**
@@ -265,7 +252,8 @@ export async function placeOrder(input: {
   // Taking a price from the request would let anybody buy at any figure.
   const { data: products } = await db
     .from('products')
-    .select('id, name, kind, price, currency, variants:product_variants(id, name, price_delta)')
+    .select('id, name, kind, price, currency, deliverable:deliverables(studio_id, name, kind), variants:product_variants(id, name, price_delta)')
+    .eq('studio_id', gallery.studio_id)
     .eq('price_list_id', gallery.price_list_id);
 
   const byId = new Map((products ?? []).map((p) => [p.id, p]));
@@ -275,7 +263,8 @@ export async function placeOrder(input: {
     const variants = (product.variants ?? []) as { id: string; name: string; price_delta: number }[];
     const variant = line.variantId ? variants.find((candidate) => candidate.id === line.variantId) ?? null : null;
     if ((line.variantId && !variant) || product.price + (variant?.price_delta ?? 0) < 0) return [];
-    return [{ line, product, variant }];
+    const identity = linkedProduct<ProductIdentity>(product as unknown as Linked<ProductIdentity>, gallery.studio_id) ?? product;
+    return [{ line, product, variant, identity }];
   });
 
   if (lines.length === 0) throw new Error('Nothing in that basket is for sale here');
@@ -347,15 +336,15 @@ export async function placeOrder(input: {
   }
 
   const { error: itemsError } = await db.from('order_items').insert(
-    lines.map(({ line, product, variant }) => ({
+    lines.map(({ line, product, variant, identity }) => ({
       studio_id: gallery.studio_id,
       order_id: order.id,
       product_id: product.id,
       product_variant_id: variant?.id ?? null,
       file_id: line.fileId,
-      name: product.name,
+      name: identity.name,
       variant_name: variant?.name ?? null,
-      kind: product.kind,
+      kind: identity.kind,
       unit_price: product.price + (variant?.price_delta ?? 0),
       quantity: line.quantity,
     })),

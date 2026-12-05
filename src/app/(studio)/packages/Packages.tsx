@@ -2,9 +2,8 @@
 
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
-  addPackage, removePackage, setPackageOffered,
+  removePackage, setPackageOffered,
 } from '@/weave/packages/actions';
 import { isPublished, type Package } from '@/weave/packages/shape';
 import { promisesOf, sayPromises, type PackageElement } from '@/weave/packages/elements';
@@ -31,7 +30,6 @@ export function Packages({ packages, media, elements, catalogue }: {
   elements: PackageElement[];
   catalogue: Deliverable[];
 }) {
-  const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
   const [sure, setSure] = useState<string | null>(null);
   const [working, start] = useTransition();
@@ -49,12 +47,7 @@ export function Packages({ packages, media, elements, catalogue }: {
     <div className="q-stack q-stack-md">
       {problem && <p className="q-note q-note-bad">{problem}</p>}
 
-      {packages.length === 0 ? (
-        <p className="q-empty">
-          No packages. A package is what a client books: what they receive,
-          and what it costs.
-        </p>
-      ) : (
+      {packages.length > 0 && (
         <div className="q-packs">
           {packages.map((p) => {
             const mine = elements.filter((e) => e.packageId === p.id);
@@ -63,7 +56,7 @@ export function Packages({ packages, media, elements, catalogue }: {
 
             return (
               <article className="q-pcard" key={p.id}>
-                <Link className="q-pcard-face" href={`/packages/${p.id}`}>
+                <Link className="q-pcard-face" href={`/packages/${p.id}${isPublished(p) ? '' : '/edit'}`}>
                   <span className="q-pcard-cover">
                     {cover ? (
                       cover.kind === 'video'
@@ -135,24 +128,6 @@ export function Packages({ packages, media, elements, catalogue }: {
         </div>
       )}
 
-      {/*
-        * One button. There was a bar here asking for a name and a price,
-        * which is what a package used to BE — before it was made of
-        * deliverables, questions and pictures. The designer asks for the
-        * name, description and price at the top of itself, so asking here
-        * first put the same two fields on screen twice and implied they
-        * were the package.
-        */}
-      <button
-        type="button" className="q-btn q-btn-primary q-self-start"
-        disabled={working}
-        onClick={() => run(async () => {
-          const created = await addPackage({ name: 'Untitled package' });
-          router.push(`/packages/${created.id}`);
-        })}
-      >
-        Add package
-      </button>
     </div>
   );
 }

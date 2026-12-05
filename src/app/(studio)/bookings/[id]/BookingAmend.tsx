@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { SuggestedText } from '@/components/SuggestedText';
 import { amendBooking, moveBooking, type BookingDetail } from '@/weave/bookings/actions';
 import { COLUMNS } from '@/weave/bookings/shape';
 
@@ -17,7 +18,7 @@ import { COLUMNS } from '@/weave/bookings/shape';
  * written while somebody is on the phone, and a field that commits half a
  * sentence records half a sentence.
  */
-export function BookingAmend({ booking }: { booking: BookingDetail }) {
+export function BookingAmend({ booking, occasions }: { booking: BookingDetail; occasions: string[] }) {
   const [wants, setWants] = useState(booking.wants ?? '');
   const [occasion, setOccasion] = useState(booking.occasion ?? '');
   const [occasionOn, setOccasionOn] = useState(booking.occasionOn ?? '');
@@ -85,15 +86,11 @@ export function BookingAmend({ booking }: { booking: BookingDetail }) {
         />
       </div>
 
-      <div className="q-field">
-        <label className="q-label" htmlFor="occasion">Occasion</label>
-        <input
-          className="q-input" id="occasion" value={occasion}
-          placeholder="Wedding, naming ceremony, headshots"
-          onChange={(e) => { setOccasion(e.target.value); setProblem(null); }}
-          disabled={working}
-        />
-      </div>
+      <SuggestedText
+        label="Occasion" placeholder="Search or enter an occasion" suggestions={occasions}
+        value={occasion} disabled={working}
+        onChange={(next) => { setOccasion(next); setProblem(null); }}
+      />
 
       <div className="q-field">
         <label className="q-label" htmlFor="occasionOn">Occasion date</label>

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { whoIsAsking } from '@/weave/studio';
-import { deliverables } from '@/weave/deliverables/actions';
+import { deliverableSamples, readDeliverables } from '@/weave/deliverables/queries';
 import { Deliverables } from './Deliverables';
 
 export const dynamic = 'force-dynamic';
@@ -14,27 +14,16 @@ export const dynamic = 'force-dynamic';
  * rather than spelling "8×10 framed" into every package it ever makes.
  */
 export default async function DeliverablesPage() {
-  if (!await whoIsAsking()) redirect('/login');
-  const all = await deliverables();
-
-  const files = all.filter((d) => d.kind === 'digital').length;
-  const objects = all.length - files;
+  const who = await whoIsAsking();
+  if (!who) redirect('/login');
+  const all = await readDeliverables(who.studioId);
+  const coverPhotos = await deliverableSamples(who.studioId, all.map(({ id }) => id), 'cover-photo');
 
   return (
-    <div className="q-page q-page-narrow">
+    <div className="q-page">
       <header className="q-page-header">
         <div>
           <h1 className="q-page-title">Deliverables</h1>
-          {/*
-            * Counted by what the engine does with them, because that is the
-            * split that matters: files are handed over, objects have to be
-            * made and posted by somebody.
-            */}
-          <p className="q-page-subtitle">
-            {all.length === 0
-              ? 'Nothing set down yet.'
-              : `${files} handed over, ${objects} made and posted.`}
-          </p>
         </div>
         {/*
           * The door to pricing. The sidebar no longer carries a 'Products'
@@ -44,7 +33,7 @@ export default async function DeliverablesPage() {
         <Link className="q-btn q-btn-secondary" href="/store">Pricing and shopfront</Link>
       </header>
 
-      <Deliverables deliverables={all} />
+      <Deliverables deliverables={all} coverPhotos={coverPhotos} />
     </div>
   );
 }

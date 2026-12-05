@@ -10,6 +10,7 @@ import type {
 import type { Turn } from '@/weave/bookings/shape';
 
 type DatedGallery = { id: string; booking_id: string | null; name: string };
+type DashboardOrder = { id: string; clientName: string | null; placedAt: string };
 
 function deadlineGallery(row: DatedGallery): DeadlineGallery {
   return { id: row.id, bookingId: row.booking_id, name: row.name };
@@ -19,7 +20,7 @@ function deadlineGallery(row: DatedGallery): DeadlineGallery {
  * Read commitments from the facts that establish them. A failed query
  * makes the total unavailable, since a partial total can read as clear.
  */
-export async function theDashboard(): Promise<Dashboard | null> {
+export async function theDashboard(): Promise<(Dashboard & { unpaidOrders: DashboardOrder[] }) | null> {
   const who = await whoIsAsking();
   if (!who) return null;
   const studio = who.studioId;
@@ -52,6 +53,7 @@ export async function theDashboard(): Promise<Dashboard | null> {
       .select('id, booking_id, name, '
         + 'booking:bookings(client:people(name)), files:gallery_files(count)')
       .eq('studio_id', studio)
+      .not('booking_id', 'is', null)
       .is('shared_at', null)
       .order('created_at', { ascending: true }),
 
@@ -62,13 +64,13 @@ export async function theDashboard(): Promise<Dashboard | null> {
       .not('pictures_promised', 'is', null)
       .not('shared_at', 'is', null),
 
-    /* Paid for and still here. */
+    /* Open gallery purchases, from checkout through fulfilment. */
     db.from('orders')
-      .select('id, paid_at, person:people(name)')
+      .select('id, placed_at, paid_at, person:people(name)')
       .eq('studio_id', studio)
-      .not('paid_at', 'is', null)
+      .eq('person.studio_id', studio)
       .is('fulfilled_at', null)
-      .order('paid_at', { ascending: true }),
+      .order('placed_at', { ascending: true }),
   ]);
 
   const reads = { waiting, withoutDate, unshared, galleries, orders };
@@ -117,13 +119,17 @@ export async function theDashboard(): Promise<Dashboard | null> {
     }))
     .filter((row) => row.have < row.promised);
 
-  const notSent: NotSent[] = ((orders.data ?? []) as unknown as {
-    id: string; paid_at: string; person: { name: string } | null;
-  }[]).map((row) => ({
+  const openOrders = (orders.data ?? []) as unknown as {
+    id: string; placed_at: string; paid_at: string | null; person: { name: string } | null;
+  }[];
+  const notSent: NotSent[] = openOrders.flatMap((row) => row.paid_at ? [{
     id: row.id, paidAt: row.paid_at, clientName: row.person?.name ?? null,
-  }));
+  }] : []).sort((a, b) => a.paidAt.localeCompare(b.paidAt));
+  const unpaidOrders = openOrders.flatMap((row) => row.paid_at === null ? [{
+    id: row.id, placedAt: row.placed_at, clientName: row.person?.name ?? null,
+  }] : []);
 
-  return { unanswered, unscheduled, notHandedOver, shortOfPromise, notSent };
+  return { unanswered, unscheduled, notHandedOver, shortOfPromise, notSent, unpaidOrders };
 }
 
 /** Only agreed work with a shoot date in the next seven calendar days. */
@@ -160,29 +166,32 @@ export async function upcomingShoots(today: string): Promise<ScheduledShoot[] | 
   }));
 }
 
-/** Deadlines still in effect during the same seven days as the shoot schedule. */
-export async function upcomingDeadlines(today: string): Promise<GalleryDeadline[] | null> {
+/** Expiries are calendar events. Overdue open requests are still actionable. */
+export async function upcomingDeadlines(today: string, { includeOverdue = false } = {}): Promise<GalleryDeadline[] | null> {
   const who = await whoIsAsking();
   if (!who) return null;
   const studio = who.studioId;
   const through = scheduleThrough(today);
 
-  const [selections, hub, expiries] = await Promise.all([
-    db.from('gallery_collections')
+  const selectionsThrough = db.from('gallery_collections')
       .select('id, name, due_on, gallery:galleries!inner(id, booking_id, name)')
       .eq('studio_id', studio)
       .eq('gallery.studio_id', studio)
       .eq('kind', 'selection')
       .is('submitted_at', null)
-      .gte('due_on', today).lte('due_on', through),
-    db.from('gallery_hub_requests')
+      .lte('due_on', through);
+  const hubThrough = db.from('gallery_hub_requests')
       .select('id, title, purpose, due_on, gallery:galleries!inner(id, booking_id, name), members:gallery_hub_members!inner(id)')
       .eq('studio_id', studio)
       .eq('gallery.studio_id', studio)
       .eq('members.studio_id', studio)
       .eq('status', 'open')
       .is('members.submitted_at', null)
-      .gte('due_on', today).lte('due_on', through),
+      .lte('due_on', through);
+
+  const [selections, hub, expiries] = await Promise.all([
+    includeOverdue ? selectionsThrough : selectionsThrough.gte('due_on', today),
+    includeOverdue ? hubThrough : hubThrough.gte('due_on', today),
     db.from('galleries')
       .select('id, booking_id, name, expires_on')
       .eq('studio_id', studio)

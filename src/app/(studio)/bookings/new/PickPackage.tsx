@@ -1,105 +1,162 @@
 'use client';
 
 import Link from 'next/link';
-import { Minus, Plus } from 'lucide-react';
-import { promisesOf, sayPromises, type PackageElement } from '@/weave/packages/elements';
+import { Minus, Plus, Search } from 'lucide-react';
+import { useEffect, useId, useState, type KeyboardEvent } from 'react';
+import { MAX_PACKAGE_QUANTITY } from '@/weave/bookings/shape';
 import type { Package } from '@/weave/packages/shape';
-import type { PackageMedia } from '@/weave/packages/media';
-import type { Deliverable } from '@/weave/deliverables/shape';
-import { MAX_PACKAGE_QUANTITY, type PackageQuantity } from '@/weave/bookings/shape';
+import type { InvoicePackageLine } from '@/weave/payments/shape';
 import { money } from '@/weave/store/shape';
 
-/**
- * Which package this booking is for, shown as the work.
- *
- * It was a dropdown, which asked a studio to recognise its own offers by name
- * alone — the cover, the promise and the price all hidden behind a caret, on
- * the one screen where what is being sold is the thing being decided.
- *
- * Each offer has a quantity here because one booking can include more than
- * one unit of an offer, or several different offers.
- *
- * WHAT IT PROMISES IS COUNTED off the package's own elements, never read from
- * `packages.pictures_promised`. That column was a number typed beside the
- * layout, so a package could show four picture slots and promise six.
- */
-export function PickPackage({
-  catalogue, elements, deliverables, media, selection, onAdjust, disabled,
-}: {
-  catalogue: Package[];
-  elements: PackageElement[];
-  deliverables: Deliverable[];
-  media: PackageMedia[];
-  selection: PackageQuantity[];
+export type PackageChoice = Pick<Package, 'id' | 'name' | 'price' | 'currency'> & { promise: string };
+export type SelectedPackage = InvoicePackageLine & { packageId: string; currency: string };
+
+export function PickPackage({ catalogue, selection, onAdjust, disabled }: {
+  catalogue: PackageChoice[];
+  selection: SelectedPackage[];
   onAdjust: (packageId: string, delta: -1 | 1) => void;
   disabled: boolean;
 }) {
+  const id = useId();
+  const listId = `${id}-packages`;
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const term = query.trim().toLowerCase();
+  const matches = term ? catalogue.filter((pack) => pack.name.toLowerCase().includes(term)) : catalogue;
+  const isOpen = open && !disabled;
+  const expanded = isOpen && matches.length > 0;
+  const quantities = new Map(selection.map((line) => [line.packageId, line.quantity]));
+
+  useEffect(() => {
+    if (expanded && active >= 0) {
+      document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [active, expanded, listId]);
+
+  function close() {
+    setOpen(false);
+    setActive(-1);
+  }
+
+  function select(pack: PackageChoice) {
+    if ((quantities.get(pack.id) ?? 0) >= MAX_PACKAGE_QUANTITY) return;
+    onAdjust(pack.id, 1);
+    setQuery('');
+    close();
+  }
+
+  function navigate(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        if (matches.length === 0) return;
+        event.preventDefault();
+        setOpen(true);
+        setActive(event.key === 'ArrowDown'
+          ? Math.min(active + 1, matches.length - 1)
+          : active < 0 ? matches.length - 1 : Math.max(active - 1, 0));
+        break;
+      case 'Enter': {
+        event.preventDefault();
+        const match = matches[active] ?? (matches.length === 1 && term ? matches[0] : undefined);
+        if (isOpen && match) select(match);
+        break;
+      }
+      case 'Escape':
+        if (!isOpen) return;
+        event.preventDefault();
+        close();
+        break;
+    }
+  }
+
   if (catalogue.length === 0) {
-    return (
-      <p className="q-auth-hint">
-        No packages. <Link className="q-auth-link" href="/packages">Add one</Link> to
-        book against what the studio sells.
-      </p>
-    );
+    return <p className="q-note">No packages. <Link className="q-auth-link" href="/packages">Add a package</Link>.</p>;
   }
 
   return (
-    <div className="q-choice-grid">
-      {catalogue.map((p) => {
-        const mine = elements.filter((e) => e.packageId === p.id);
-        const promise = promisesOf(mine, deliverables);
-        const shots = media.filter((m) => m.packageId === p.id);
-        const cover = shots[0] ?? null;
-        const quantity = selection.find((line) => line.packageId === p.id)?.quantity ?? 0;
+    <>
+      <div className="q-auth-field">
+        <label htmlFor={id} className="q-label">Find a package</label>
+        <div className="q-picker-control">
+          <Search size={17} aria-hidden="true" />
+          <input
+            id={id} className="q-input" role="combobox" autoComplete="off"
+            aria-autocomplete="list" aria-expanded={expanded}
+            aria-controls={expanded ? listId : undefined}
+            aria-activedescendant={expanded && matches[active] ? `${listId}-${active}` : undefined}
+            placeholder="Search by package name" value={query} disabled={disabled}
+            onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={close} onKeyDown={navigate}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActive(-1);
+              setOpen(true);
+            }}
+          />
+        </div>
 
-        return (
-          <article className="q-package-option" key={p.id} data-selected={quantity > 0}>
-            <span className="q-offer-art">
-              {cover ? (
-                cover.kind === 'video' ? (
-                  <video
-                    className="q-offer-frame" src={cover.url}
-                    muted loop playsInline preload="metadata"
-                  />
-                ) : (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img className="q-offer-frame" src={cover.url} alt="" />
-                )
-              ) : (
-                <span className="q-offer-bare">No pictures yet</span>
-              )}
-              {shots.length > 1 && <span className="q-offer-more">{shots.length}</span>}
-            </span>
+        {isOpen && (
+          <div className="q-picker-results">
+            {expanded ? (
+              <ul className="q-picker-list" id={listId} role="listbox" aria-label="Matching packages">
+                {matches.map((pack, index) => {
+                  const quantity = quantities.get(pack.id) ?? 0;
+                  return (
+                    <li
+                      key={pack.id} id={`${listId}-${index}`} role="option" aria-selected={index === active}
+                      aria-disabled={quantity >= MAX_PACKAGE_QUANTITY}
+                      className="q-picker-option"
+                      onMouseDown={(event) => event.preventDefault()} onClick={() => select(pack)}
+                    >
+                      <span className="q-booking-package-name">
+                        <strong className="q-strong">{pack.name}</strong>
+                        <span className="q-meta-sm">{pack.promise}</span>
+                      </span>
+                      <span className="q-booking-package-price">
+                        <span className="q-num">{pack.price === null ? 'No price set' : money(pack.price, pack.currency)}</span>
+                        {quantity > 0 && <span className="q-meta-sm">Qty {quantity}</span>}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <p className="q-booking-package-no-matches" role="status">No matching packages.</p>}
+          </div>
+        )}
+      </div>
 
-            <span className="q-offer-says">
-              {/* The studio's own name for it, exactly as typed. */}
-              <strong className="q-offer-name">{p.name}</strong>
-              <span className="q-meta-sm">{sayPromises(promise)}</span>
-              <span className="q-offer-price">
-                {p.price === null ? 'No price set' : money(p.price, p.currency)}
+      {selection.length > 0 && (
+        <ul className="q-booking-package-lines" aria-label="Selected packages">
+          {selection.map((line) => (
+            <li className="q-booking-package-line" key={line.packageId}>
+              <span className="q-booking-package-name">
+                <strong className="q-strong">{line.name}</strong>
+                {line.unitMinor !== null && line.quantity > 1 && (
+                  <span className="q-meta-sm">{money(line.unitMinor, line.currency)} each</span>
+                )}
               </span>
-            </span>
-            <div className="q-package-controls">
-              {quantity > 0 && (
-                <button className="q-btn q-btn-secondary q-btn-sm" type="button"
-                  aria-label={`Remove one ${p.name}`} disabled={disabled}
-                  onClick={() => onAdjust(p.id, -1)}>
-                  <Minus size={16} aria-hidden="true" />
+              <div className="q-booking-package-steps">
+                <button type="button" className="q-btn q-btn-secondary q-booking-package-step"
+                  aria-label={`Remove one ${line.name}`} disabled={disabled}
+                  onClick={() => onAdjust(line.packageId, -1)}>
+                  <Minus size={15} aria-hidden="true" />
                 </button>
-              )}
-              <span className="q-package-quantity" aria-live="polite" aria-atomic="true">
-                {quantity > 0 && `Qty ${quantity}`}
+                <span className="q-num" aria-live="polite">Qty {line.quantity}</span>
+                <button type="button" className="q-btn q-btn-secondary q-booking-package-step"
+                  aria-label={`Add one ${line.name}`} disabled={disabled || line.quantity >= MAX_PACKAGE_QUANTITY}
+                  onClick={() => onAdjust(line.packageId, 1)}>
+                  <Plus size={15} aria-hidden="true" />
+                </button>
+              </div>
+              <span className="q-num q-booking-package-total">
+                {line.unitMinor === null ? 'No price set' : money(line.unitMinor * line.quantity, line.currency)}
               </span>
-              <button className="q-btn q-btn-secondary q-btn-sm q-package-add" type="button"
-                aria-label={`Add one ${p.name}`} disabled={disabled || quantity >= MAX_PACKAGE_QUANTITY}
-                onClick={() => onAdjust(p.id, 1)}>
-                <Plus size={16} aria-hidden="true" />
-                {quantity === 0 && 'Add package'}
-              </button>
-            </div>
-          </article>
-        );
-      })}
-    </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

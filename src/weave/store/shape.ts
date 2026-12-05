@@ -46,6 +46,7 @@ export type ProductVariant = {
 
 export type Product = {
   id: string;
+  deliverableId?: string | null;
   name: string;
   kind: ProductKind;
   price: number;

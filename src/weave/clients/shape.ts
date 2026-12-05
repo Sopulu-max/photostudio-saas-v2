@@ -18,6 +18,7 @@ export type Client = {
   name: string;
   email: string | null;
   phone: string | null;
+  avatarPath: string | null;
   /** Work the studio agreed to. */
   bookings: number;
   /** Asked for and never answered — they are waiting on the studio. */
@@ -31,6 +32,8 @@ export type Client = {
   /** First known to the studio. */
   since: string;
 };
+
+export type ClientMatch = Pick<Client, 'id' | 'name' | 'email' | 'phone'>;
 
 /**
  * Where a client stands, as a statement.

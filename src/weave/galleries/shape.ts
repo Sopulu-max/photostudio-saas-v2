@@ -7,6 +7,7 @@
 
 export type GallerySummary = {
   id: string;
+  bookingId: string | null;
   name: string;
   token: string;
   sharedAt: string | null;
@@ -37,6 +38,8 @@ export type GalleryDesign = {
   coverStyle: 'single' | 'split' | 'filmstrip';
 };
 
+export const GALLERY_COVER_COUNTS = { single: 1, split: 2, filmstrip: 3 } satisfies Record<GalleryDesign['coverStyle'], number>;
+
 export type GallerySectionSummary = {
   id: string;
   name: string;
@@ -52,6 +55,15 @@ export type GalleryMemberSummary = {
   mimeType: string | null;
   sectionId: string;
 };
+
+export const GALLERY_UPLOAD_TYPES = [
+  'image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif',
+  'video/mp4', 'video/webm', 'video/quicktime',
+] as const;
+
+export function isGalleryUploadType(type: string): boolean {
+  return GALLERY_UPLOAD_TYPES.some((allowed) => allowed === type);
+}
 
 export type GalleryCollectionSummary = {
   id: string;

@@ -5,6 +5,8 @@ import { useState, useTransition } from 'react';
 import { addToTeam } from '@/weave/team/actions';
 import { sayLoad, worksHere, type TeamMember } from '@/weave/team/shape';
 import { Reveal } from '@/components/Reveal';
+import { SuggestedText } from '@/components/SuggestedText';
+import { PersonAvatar } from '@/components/PersonAvatar';
 
 /**
  * The people who work here.
@@ -25,8 +27,9 @@ import { Reveal } from '@/components/Reveal';
  * everybody and there was no door beside it. It belongs here the day there is
  * an invite to press, as part of that control.
  */
-export function Team({ members, faces }: {
+export function Team({ members, faces, roles }: {
   members: TeamMember[];
+  roles: string[];
   /** Signed URLs by storage path, minted once by the page. */
   faces: Record<string, string>;
 }) {
@@ -54,12 +57,7 @@ export function Team({ members, faces }: {
           <div className="q-sheet">
             {here.map((member) => (
               <Link className="q-mate" key={member.id} href={`/team/${member.id}`}>
-                <span className="q-face">
-                  {member.avatarPath && faces[member.avatarPath]
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    ? <img src={faces[member.avatarPath]} alt="" />
-                    : <span className="q-face-bare">{member.name.slice(0, 1)}</span>}
-                </span>
+                <PersonAvatar name={member.name} url={member.avatarPath ? faces[member.avatarPath] ?? null : null} />
 
                 <span className="q-mate-who">
                   {/* The studio's own spelling, of the name and the role. */}
@@ -100,7 +98,10 @@ export function Team({ members, faces }: {
             >
               <div className="q-row q-row-sm">
                 <input className="q-input" name="name" placeholder="Name" autoFocus disabled={working} />
-                <input className="q-input" name="role" placeholder="Role" disabled={working} />
+                <SuggestedText
+                  label="Role" name="role" placeholder="Search or enter a role"
+                  suggestions={roles} disabled={working}
+                />
               </div>
               <div className="q-row q-row-sm">
                 <input className="q-input" name="email" type="email" placeholder="Email" disabled={working} />
@@ -120,12 +121,7 @@ export function Team({ members, faces }: {
           <div className="q-sheet">
             {gone.map((member) => (
               <Link className="q-mate q-mate-gone" key={member.id} href={`/team/${member.id}`}>
-                <span className="q-face">
-                  {member.avatarPath && faces[member.avatarPath]
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    ? <img src={faces[member.avatarPath]} alt="" />
-                    : <span className="q-face-bare">{member.name.slice(0, 1)}</span>}
-                </span>
+                <PersonAvatar name={member.name} url={member.avatarPath ? faces[member.avatarPath] ?? null : null} />
 
                 <span className="q-mate-who">
                   <strong className="q-mate-name">{member.name}</strong>

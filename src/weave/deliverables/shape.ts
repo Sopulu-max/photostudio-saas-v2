@@ -1,3 +1,5 @@
+import type { FilmOffering } from './highlightFilm';
+
 /**
  * What a studio delivers.
  *
@@ -14,17 +16,35 @@
  */
 export type DeliverableKind = 'digital' | 'physical';
 
+export const DELIVERABLE_CATEGORIES = {
+  photography: 'Photography',
+  video: 'Video',
+  printing: 'Printing',
+  design: 'Design',
+} as const;
+
+export type DeliverableCategory = keyof typeof DELIVERABLE_CATEGORIES;
+
+export type DeliverableSample = { id: string; kind: 'image' | 'video'; url: string };
+
 /** How the engine draws it on a wall. Three distinct renderings. */
 export type ShownAs = 'print' | 'framed' | 'canvas';
+export type PhysicalSize = { widthMm: number; heightMm: number };
 
 export type Deliverable = {
   id: string;
   /** The studio's own word, shown exactly as typed. */
   name: string;
+  category: DeliverableCategory | null;
+  description: string | null;
+  unitLabel: string | null;
+  libraryKey: string | null;
+  highlightFilm?: FilmOffering | null;
   kind: DeliverableKind;
   /** Millimetres, stated by the studio. Physical things only. */
   widthMm: number | null;
   heightMm: number | null;
+  additionalSizes?: PhysicalSize[];
   shownAs: ShownAs | null;
   /*
    * `fillsGallery` was here, and it marked the catalogue rows that were not
@@ -36,6 +56,10 @@ export type Deliverable = {
    */
   position: number;
 };
+
+export function categoryLabel(category: DeliverableCategory | null): string {
+  return category ? DELIVERABLE_CATEGORIES[category] : 'Uncategorized';
+}
 
 /** Inches, for a studio that thinks in them. One decimal, trailing zero cut. */
 function inches(mm: number): string {
@@ -49,9 +73,26 @@ function inches(mm: number): string {
  * Stored in millimetres because that is unambiguous, said in inches because
  * that is what "8×10" means to the person reading it.
  */
-export function saySize(d: Deliverable): string | null {
+export function saySize(d: Pick<Deliverable, 'widthMm' | 'heightMm'>): string | null {
   if (d.widthMm === null || d.heightMm === null) return null;
   return `${inches(d.widthMm)}×${inches(d.heightMm)}in`;
+}
+
+export function physicalSize(d: Pick<Deliverable, 'widthMm' | 'heightMm'>): PhysicalSize | null {
+  return d.widthMm === null || d.heightMm === null ? null : { widthMm: d.widthMm, heightMm: d.heightMm };
+}
+
+export function offeredSizes(d: Pick<Deliverable, 'widthMm' | 'heightMm' | 'additionalSizes'>): PhysicalSize[] {
+  const primary = physicalSize(d);
+  return primary ? [primary, ...(d.additionalSizes ?? [])] : [];
+}
+
+export function sizeKey(size?: PhysicalSize | null): string {
+  return size ? `${size.widthMm}×${size.heightMm}` : '';
+}
+
+export function validDimension(mm: number): boolean {
+  return Number.isInteger(mm) && mm > 0 && mm <= 2147483647;
 }
 
 /**

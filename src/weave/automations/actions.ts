@@ -184,6 +184,10 @@ export async function whatIsDue(origin: string): Promise<DueSend[]> {
       .select('automation_id, gallery_id, person_id')
       .eq('studio_id', who.studioId),
   ]);
+  if (galleries.error || sent.error) {
+    console.error('Could not read follow-ups:', galleries.error ?? sent.error);
+    throw new Error('Follow-ups unavailable');
+  }
 
   const already = new Set(
     (sent.data ?? []).map((s) => `${s.automation_id}:${s.gallery_id}:${s.person_id}`),
@@ -262,11 +266,15 @@ export async function whatIsDue(origin: string): Promise<DueSend[]> {
   // Those who have already bought from a gallery should not be chased about it.
   const galleryIds = [...new Set(due.map((d) => d.galleryId))];
   if (galleryIds.length > 0) {
-    const { data: bought } = await db
+    const { data: bought, error } = await db
       .from('orders')
       .select('gallery_id, person_id')
       .eq('studio_id', who.studioId)
       .in('gallery_id', galleryIds);
+    if (error) {
+      console.error('Could not read gallery orders for follow-ups:', error);
+      throw new Error('Follow-ups unavailable');
+    }
 
     const purchased = new Set((bought ?? []).map((o) => `${o.gallery_id}:${o.person_id}`));
     const kept = due.filter((d) => {
@@ -306,4 +314,5 @@ export async function markSent(input: {
     throw new Error('Could not record that');
   }
   revalidatePath('/automations');
+  revalidatePath('/dashboard');
 }

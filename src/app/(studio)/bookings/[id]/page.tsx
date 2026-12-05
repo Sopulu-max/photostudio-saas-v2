@@ -9,7 +9,9 @@ import { galleriesForJob, galleryActivityForJob, galleryTemplates } from '@/weav
 import { priceLists } from '@/weave/store/actions';
 import { crewFor, whoCouldBeOnIt } from '@/weave/crew/actions';
 import { bookingBilling } from '@/weave/payments/queries';
+import { occasionSuggestions, roleSuggestions } from '@/weave/library/queries';
 import { PackageLines } from '@/components/PackageLines';
+import { BookingAnswers } from '@/components/BookingAnswers';
 import { BookingAmend } from './BookingAmend';
 import { BookingPayments } from './BookingPayments';
 import { Crew } from './Crew';
@@ -72,7 +74,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
    * nine cheap parallel reads, which is the right trade against making every
    * real one wait.
    */
-  const [booking, onIt, team, files, galleries, galleryActivity, templates, lists, billing, head] = await Promise.all([
+  const [booking, onIt, team, files, galleries, galleryActivity, templates, lists, billing, head, occasions, roles] = await Promise.all([
     readBooking(id),
     crewFor(id),
     whoCouldBeOnIt(),
@@ -83,6 +85,8 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
     priceLists(),
     bookingBilling(id),
     headers(),
+    occasionSuggestions(who.studioId),
+    roleSuggestions(who.studioId),
   ]);
   if (!booking) notFound();
 
@@ -138,7 +142,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         * on either side of it.
         */}
       <div className="q-stack q-stack-md">
-      <BookingAmend booking={booking} />
+      <BookingAmend booking={booking} occasions={occasions} />
+
+      {booking.packageAnswers.length > 0 && (
+        <section className="q-card q-stack q-stack-sm" aria-labelledby="booking-answers-heading">
+          <h2 className="q-section-title" id="booking-answers-heading">Package answers</h2>
+          <BookingAnswers answers={booking.packageAnswers} />
+        </section>
+      )}
 
       {billing && billing.packages.length > 0 && (
         <section className="q-card q-stack q-stack-sm" aria-labelledby="booking-packages-heading">
@@ -149,7 +160,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
 
       <BookingPayments bookingId={booking.id} billing={billing} origin={origin} today={today} />
 
-      <Crew bookingId={booking.id} onIt={onIt} team={team} />
+      <Crew bookingId={booking.id} onIt={onIt} team={team} roles={roles} />
 
       <Files bookingId={booking.id} files={files} />
 

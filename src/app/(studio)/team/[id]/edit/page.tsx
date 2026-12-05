@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { whoIsAsking } from '@/weave/studio';
-import { facesFor, readMember } from '@/weave/team/actions';
+import { readMember } from '@/weave/team/actions';
+import { avatarUrls } from '@/weave/people/avatarStorage';
+import { roleSuggestions } from '@/weave/library/queries';
 import { EditMember } from './EditMember';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +28,10 @@ export default async function EditMemberPage({
   if (!member) notFound();
 
   /* The bucket is private, so the URL is minted at the moment of looking. */
-  const faces = await facesFor([member.avatarPath]);
+  const [faces, roles] = await Promise.all([
+    avatarUrls(who.studioId, [member.avatarPath]),
+    roleSuggestions(who.studioId),
+  ]);
   const face = member.avatarPath ? faces.get(member.avatarPath) ?? null : null;
 
   return (
@@ -46,7 +51,7 @@ export default async function EditMemberPage({
         </div>
       </header>
 
-      <EditMember member={member} face={face} />
+      <EditMember member={member} face={face} roles={roles} />
     </div>
   );
 }

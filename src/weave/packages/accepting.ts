@@ -4,20 +4,10 @@ import { weave as db } from '@/weave/db';
 import { designFrom, seedFromPackage, writeSections } from '@/weave/galleries/seeding';
 
 /**
- * What accepting a booking brings into existence.
- *
- * This is the whole argument made concrete. A package that merely DESCRIBES
- * "400 finished pictures" is a sentence, and the system can do nothing with a
- * sentence. A package that PRODUCES a gallery — named, attached to the booking,
- * carrying the promised number — has turned the agreement into an object with
- * a shape, which is what everything downstream can then read.
- *
- * Called at the moment of acceptance, from both directions: a request the
- * studio takes on, and a booking the studio makes itself.
+ * Open an initial gallery when the booked packages call for one. Both accepted
+ * requests and studio-created bookings use this path. The gallery stores a
+ * copy of its starting design and the promised image count.
  */
-
-/** The number is copied, never looked up later. Changing a package must not
- *  reach backwards into what somebody was already told. */
 export async function galleryForAcceptedJob(input: {
   studioId: string;
   bookingId: string;
@@ -35,34 +25,14 @@ export async function galleryForAcceptedJob(input: {
     .eq('studio_id', input.studioId).eq('booking_id', input.bookingId);
   if ((count ?? 0) > 0) return { galleryId: null };
 
-  /*
-   * Two things come off the package: how many pictures were promised, and
-   * what shape the gallery starts in — and BOTH COME OFF THE PACKAGE, which
-   * is the whole of the claim that a package IS the gallery. The shape used
-   * to come from a separate gallery template the package pointed at through
-   * `gallery_template_id`, a column no interface ever set, so the squares a
-   * studio laid out and the squares a client later opened were two different
-   * sets that happened to agree on a number.
-   *
-   * Both are COPIED, never looked up again. Changing a package afterwards
-   * must not reach backwards into what somebody was already told, or into a
-   * gallery they are already looking at.
-   *
-   * The count is COUNTED off the package's slots rather than read from
-   * `packages.pictures_promised`. That column was a number typed beside the
-   * layout, which meant a package could show four picture slots and promise
-   * six, and the typed six would be what arrived. The layout is now the only
-   * place the promise exists, so the two cannot disagree. The column is left
-   * in place and unread — expand, deploy, contract.
-   */
-  const [firstPackage, imagePromise] = await Promise.all([
-    db.from('booking_packages').select('package_id')
-      .eq('studio_id', input.studioId).eq('booking_id', input.bookingId)
-      .order('position').limit(1).maybeSingle().throwOnError(),
-    db.rpc('booking_promised_pictures', { p_studio_id: input.studioId, p_booking_id: input.bookingId }).throwOnError(),
-  ]);
-  const packageId = (firstPackage.data as { package_id: string | null } | null)?.package_id ?? null;
-  const promised = imagePromise.data as number | null;
+  // The first package with automatic delivery supplies the design. Each
+  // eligible package contributes its promised image slots and booked quantity.
+  const { data } = await db.rpc('booking_gallery_plan', {
+    p_studio_id: input.studioId, p_booking_id: input.bookingId,
+  }).single().throwOnError();
+  const plan = data as { create_gallery: boolean; package_id: string | null; pictures_promised: number | null };
+  if (!plan.create_gallery) return { galleryId: null };
+  const { package_id: packageId, pictures_promised: promised } = plan;
 
   /*
    * A package deleted between the booking and the acceptance is not worth

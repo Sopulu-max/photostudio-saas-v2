@@ -3,10 +3,13 @@
 import { revalidatePath } from 'next/cache';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
+import { configureFilm, type FilmFormat } from '@/weave/deliverables/highlightFilm';
+import { offeredSizes, sizeKey, type PhysicalSize } from '@/weave/deliverables/shape';
 import {
   freshElement, MODES,
   type AnswerKind, type ElementMode, type ElementType, type PackageElement,
 } from './elements';
+import { elementsOf } from './promised';
 
 /**
  * Both pages that show a package.
@@ -20,6 +23,8 @@ import {
 function refreshBoth(): void {
   revalidatePath('/packages');
   revalidatePath('/packages/[id]', 'page');
+  revalidatePath('/packages/[id]/edit', 'page');
+  revalidatePath('/s/[slug]/[packageId]', 'page');
 }
 
 /**
@@ -30,55 +35,17 @@ function refreshBoth(): void {
  * knows nothing about tenancy.
  */
 
-const SELECT = 'id, package_id, type, mode, deliverable_id, count, body, detail, answer_kind, media_id, position';
-
-type Row = {
-  id: string; package_id: string; type: ElementType; mode: ElementMode;
-  deliverable_id: string | null; count: number | null;
-  body: string | null; detail: string | null;
-  answer_kind: AnswerKind | null;
-  media_id: string | null; position: number;
-};
-
-function shape(r: Row): PackageElement {
-  return {
-    id: r.id, packageId: r.package_id, type: r.type, mode: r.mode,
-    deliverableId: r.deliverable_id, count: r.count, body: r.body, detail: r.detail,
-    answerKind: r.answer_kind,
-    mediaId: r.media_id, position: r.position,
-  };
-}
-
 async function ours(studioId: string, packageId: string): Promise<boolean> {
   const { data } = await db.from('packages')
     .select('id').eq('id', packageId).eq('studio_id', studioId).maybeSingle();
   return Boolean(data);
 }
 
-async function read(studioId: string, packageIds: string[]): Promise<PackageElement[]> {
-  if (packageIds.length === 0) return [];
-  const { data, error } = await db.from('package_elements').select(SELECT)
-    .eq('studio_id', studioId).in('package_id', packageIds)
-    .order('position', { ascending: true }).order('created_at', { ascending: true });
-  if (error) {
-    console.error('Could not read the package elements:', error);
-    return [];
-  }
-  return ((data ?? []) as Row[]).map(shape);
-}
-
 /** For the studio's own pages. */
 export async function elementsForPackages(packageIds: string[]): Promise<PackageElement[]> {
   const who = await whoIsAsking();
   if (!who) return [];
-  return read(who.studioId, packageIds);
-}
-
-/** For the public page, where nobody is signed in. */
-export async function elementsOnOffer(
-  studioId: string, packageIds: string[],
-): Promise<PackageElement[]> {
-  return read(studioId, packageIds);
+  return elementsOf(who.studioId, packageIds);
 }
 
 export async function addElement(input: {
@@ -91,10 +58,12 @@ export async function addElement(input: {
    * package at another studio's catalogue.
    */
   deliverableId?: string;
+  filmSelection?: FilmFormat;
+  sizeSelection?: PhysicalSize;
   /** A shown picture or video must name the media it shows. */
   mediaId?: string | null;
   beforeId?: string;
-}): Promise<void> {
+}): Promise<string> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
   if (!await ours(who.studioId, input.packageId)) {
@@ -103,10 +72,40 @@ export async function addElement(input: {
 
   if (input.type === 'deliverable') {
     if (!input.deliverableId) throw new Error('Say which deliverable');
-    const { data: ours } = await db.from('deliverables')
-      .select('id').eq('id', input.deliverableId)
+    const { data: product } = await db.from('deliverables')
+      .select('id, kind, highlight_film, width_mm, height_mm, additional_sizes').eq('id', input.deliverableId)
       .eq('studio_id', who.studioId).maybeSingle();
-    if (!ours) throw new Error('That is not in this studio');
+    if (!product) throw new Error('That is not in this studio');
+    if (product.highlight_film) {
+      if (!input.filmSelection) throw new Error('Choose the video format for this package.');
+      const configuration = configureFilm(product.highlight_film, input.filmSelection);
+      const { data, error } = await db.rpc('add_package_film', {
+        p_studio_id: who.studioId,
+        p_package_id: input.packageId,
+        p_deliverable_id: product.id,
+        p_configuration: configuration,
+      });
+      if (error || !data) throw new Error('Could not add the configured film.');
+      refreshBoth();
+      return data as string;
+    }
+    if (input.filmSelection) throw new Error('Film specifications are unavailable for this deliverable.');
+    const sizes = product.kind === 'physical' ? offeredSizes({
+      widthMm: product.width_mm, heightMm: product.height_mm, additionalSizes: product.additional_sizes,
+    }) : [];
+    if (sizes.length || input.sizeSelection) {
+      const chosen = input.sizeSelection
+        ? sizes.find((option) => sizeKey(option) === sizeKey(input.sizeSelection))
+        : sizes.length === 1 ? sizes[0] : undefined;
+      if (!chosen) throw new Error('Choose a size offered for this deliverable.');
+      const { data, error } = await db.rpc('add_package_deliverable_size', {
+        p_studio_id: who.studioId, p_package_id: input.packageId, p_deliverable_id: product.id,
+        p_width_mm: chosen.widthMm, p_height_mm: chosen.heightMm,
+      });
+      if (error || !data) throw new Error('Could not add that size.');
+      refreshBoth();
+      return data as string;
+    }
   }
 
   /*
@@ -130,8 +129,9 @@ export async function addElement(input: {
       .eq('type', input.type);
     find = slot
       ? find.eq('mode', 'promised').is('media_id', null)
-      : find.eq('deliverable_id', input.deliverableId!);
-    const { data: already } = await find.maybeSingle();
+      : find.eq('deliverable_id', input.deliverableId!).is('film_configuration', null).is('size_width_mm', null);
+    const { data: already, error: lookupError } = await find.order('position').limit(1).maybeSingle();
+    if (lookupError) throw new Error('Could not read the package quantity');
 
     if (already) {
       const { error } = await db.from('package_elements')
@@ -142,7 +142,7 @@ export async function addElement(input: {
         throw new Error('Could not add that');
       }
       refreshBoth();
-      return;
+      return already.id as string;
     }
   }
 
@@ -156,7 +156,7 @@ export async function addElement(input: {
     .select('id', { count: 'exact', head: true })
     .eq('studio_id', who.studioId).eq('package_id', input.packageId);
 
-  const existing = input.beforeId ? await read(who.studioId, [input.packageId]) : [];
+  const existing = input.beforeId ? await elementsOf(who.studioId, [input.packageId]) : [];
   if (input.beforeId && !existing.some((e) => e.id === input.beforeId)) {
     throw new Error('That position is no longer in this package');
   }
@@ -175,7 +175,7 @@ export async function addElement(input: {
     position: placed ?? 0,
   }).select('id').single();
 
-  if (error) {
+  if (error || !added) {
     console.error('Could not add that element:', error);
     throw new Error('Could not add that');
   }
@@ -187,6 +187,32 @@ export async function addElement(input: {
     if (results.some((result) => result.error)) throw new Error('Added, but could not arrange the element');
   }
   refreshBoth();
+  return added.id as string;
+}
+
+/** One unit leaves the package. The last unit removes the promised line. */
+export async function removeOneElement(input: { elementId: string }): Promise<void> {
+  const who = await whoIsAsking();
+  if (!who) throw new Error('Sign in first');
+  const scope = { id: input.elementId, studio_id: who.studioId, mode: 'promised' };
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data, error } = await db.from('package_elements').select('count').match(scope).maybeSingle();
+    if (error) throw new Error('Could not read the package quantity');
+    if (!data) return;
+    const count = data.count as number | null;
+    const change = count && count > 1
+      ? db.from('package_elements').update({ count: count - 1 })
+      : db.from('package_elements').delete();
+    const row = change.match(scope);
+    const { data: updated, error: changeError } = await (count === null ? row.is('count', null) : row.eq('count', count))
+      .select('id').maybeSingle();
+    if (changeError) throw new Error('Could not remove one deliverable');
+    if (updated) {
+      refreshBoth();
+      return;
+    }
+  }
+  throw new Error('The package quantity changed. Try again.');
 }
 
 export async function amendElement(input: {
@@ -231,10 +257,14 @@ export async function amendElement(input: {
 }
 
 export async function removeElement(input: { elementId: string }): Promise<void> {
+  return removeElements({ elementIds: [input.elementId] });
+}
+
+export async function removeElements(input: { elementIds: string[] }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
   const { error } = await db.from('package_elements').delete()
-    .eq('id', input.elementId).eq('studio_id', who.studioId);
+    .in('id', input.elementIds).eq('studio_id', who.studioId);
   if (error) throw new Error('Could not remove that');
   refreshBoth();
 }

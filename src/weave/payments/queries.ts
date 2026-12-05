@@ -4,7 +4,7 @@ import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
 import type { BookingPackage } from '@/weave/bookings/shape';
 import {
-  INVOICE_TOKEN, priceForInvoice,
+  INVOICE_TOKEN, invoiceBalance, priceForInvoice,
   type BookingBilling, type BookingInvoice, type ClientInvoice, type InvoicePackageLine, type InvoiceSummary, type InvoiceTerms,
   type ReceiptPayment, type SharedInvoice,
 } from './shape';
@@ -99,6 +99,61 @@ export async function bookingInvoicesPage(before: number | null): Promise<{
     invoices,
     nextBefore: rows.length > pageSize ? rows[pageSize - 1].number : null,
   };
+}
+
+/** Read every matching row, including studios beyond the API's per-request row limit. */
+async function readPaymentPages<Row>(read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>) {
+  const rows: Row[] = [];
+  const pageSize = 500;
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await read(from, from + pageSize - 1);
+    if (error) throw error;
+    const page = (data ?? []) as Row[];
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+  }
+}
+
+export async function bookingPaymentOverview(today: string) {
+  const who = await whoIsAsking();
+  if (!who) return null;
+  const startOfMonth = `${today.slice(0, 7)}-01`;
+
+  try {
+    const [invoices, receipts] = await Promise.all([
+      readPaymentPages<SummaryRow>((from, to) => db.from('booking_invoices')
+        .select(SUMMARY).eq('studio_id', who.studioId).is('voided_at', null)
+        .order('number', { ascending: true }).range(from, to)),
+      readPaymentPages<{ amount_minor: number; invoice: { currency: string } }>((from, to) => db.from('booking_payments')
+        .select('amount_minor, invoice:booking_invoices!inner(currency)')
+        .eq('studio_id', who.studioId).eq('invoice.studio_id', who.studioId)
+        .is('voided_at', null).is('invoice.voided_at', null)
+        .gte('received_on', startOfMonth).lte('received_on', today)
+        .order('id').range(from, to)),
+    ]);
+    const balances = invoices.flatMap((row) => {
+      const invoice = summary(row);
+      const { balance, status } = invoiceBalance(invoice);
+      return balance > 0 ? [{ number: invoice.number, clientName: invoice.clientName, currency: invoice.currency, balance, status }] : [];
+    });
+    const outstanding = new Map<string, number>();
+    const received = new Map<string, number>();
+    for (const { currency, balance } of balances) {
+      outstanding.set(currency, (outstanding.get(currency) ?? 0) + balance);
+    }
+    for (const { amount_minor, invoice } of receipts) {
+      received.set(invoice.currency, (received.get(invoice.currency) ?? 0) + amount_minor);
+    }
+    return {
+      outstanding: Array.from(outstanding).sort(([a], [b]) => a.localeCompare(b)),
+      received: Array.from(received).sort(([a], [b]) => a.localeCompare(b)),
+      invoiceCount: balances.length,
+      oldest: balances.slice(0, 3),
+    };
+  } catch (error) {
+    console.error('Booking payment overview unavailable:', error);
+    return null;
+  }
 }
 
 export async function bookingBilling(bookingId: string): Promise<BookingBilling | null> {

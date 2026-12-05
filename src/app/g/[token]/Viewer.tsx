@@ -6,7 +6,7 @@ import {
   prepareGalleryDownload, recordGalleryView, submitGallerySelection, toggleCollectionFile,
 } from '@/weave/galleries/actions';
 import { placeOrder } from '@/weave/store/actions';
-import type { ClientGalleryCollection, PublicGallery } from '@/weave/galleries/shape';
+import { GALLERY_COVER_COUNTS, type ClientGalleryCollection, type PublicGallery } from '@/weave/galleries/shape';
 import type { RoomScene } from '@/weave/store/shape';
 import {
   money, orderTotal, type BasketLine, type PriceList,
@@ -224,6 +224,7 @@ export function Viewer({
     });
   };
 
+  const populatedSections = gallery.sections.filter((section) => section.files.length > 0);
   const allFiles = gallery.sections.length > 0
     ? gallery.sections.flatMap((section) => section.files)
     : gallery.files;
@@ -282,11 +283,11 @@ export function Viewer({
     : null;
   const coverFrames = [cover, ...gallery.files.filter((file) => file.id !== cover?.id && (file.mimeType ?? '').startsWith('image/'))]
     .filter((file): file is NonNullable<typeof file> => !!file)
-    .slice(0, gallery.design.coverStyle === 'filmstrip' ? 3 : 2);
+    .slice(0, GALLERY_COVER_COUNTS[gallery.design.coverStyle]);
   const activeSlide = gallery.files[slideIndex] ?? null;
 
   return (
-    <div className={`q-gallery q-gal-theme-${gallery.design.theme} q-gal-font-${gallery.design.font}`}>
+    <div data-surface="client" className={`q-gallery q-gal-theme-${gallery.design.theme} q-gal-font-${gallery.design.font}`}>
       <header className={`q-gal-head-plain q-stack q-stack-xs q-gal-cover-${gallery.design.coverStyle}`}>
         {coverFrames.length > 0 && (
           <div className="q-gal-cover-set">
@@ -452,9 +453,9 @@ export function Viewer({
           <p className="q-empty-lg">The studio has not put anything in here yet.</p>
         ) : (
           <div className="q-stack q-stack-lg">
-            {gallery.sections.map((section) => (
+            {populatedSections.map((section) => (
               <section key={section.id} className="q-stack q-stack-sm">
-                {gallery.sections.length > 1 && <h2 className="q-gal-section-title">{section.name}</h2>}
+                {populatedSections.length > 1 && <h2 className="q-gal-section-title">{section.name}</h2>}
                 <div className={`q-gal-grid q-gal-grid-${gallery.design.grid}`}>
                   {section.files.map((f) => {
               const kept = picks.has(f.id);

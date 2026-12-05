@@ -1,12 +1,12 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { studioAtSlug } from '@/weave/bookings/requests';
 import { packagesOffered } from '@/weave/packages/actions';
 import { mediaOnOffer } from '@/weave/packages/media';
 import { catalogueOf, elementsOf } from '@/weave/packages/promised';
-import { BookingForm } from '../BookingForm';
-import { PackageOffer } from '@/components/PackageOffer';
+import { includedDeliverableIds } from '@/weave/packages/elements';
+import { deliverableSamples } from '@/weave/deliverables/queries';
+import { CustomerPackagePage } from './CustomerPackagePage';
 
 /**
  * One package, the size it deserves.
@@ -39,12 +39,7 @@ async function read(slug: string, packageId: string) {
   const pack = offered.find((p) => p.id === packageId);
   if (!pack) return null;
 
-  const [media, elements, catalogue] = await Promise.all([
-    mediaOnOffer(studio.studioId, [pack.id]),
-    elementsOf(studio.studioId, [pack.id]),
-    catalogueOf(studio.studioId),
-  ]);
-  return { studio, pack, media, elements, catalogue };
+  return { studio, pack };
 }
 
 export async function generateMetadata({ params }: {
@@ -65,40 +60,21 @@ export default async function PackagePage({ params }: {
   const { slug, packageId } = await params;
   const found = await read(slug, packageId);
   if (!found) notFound();
-  const { studio, pack, media, elements, catalogue } = found;
+  const { studio, pack } = found;
+  const [media, elements] = await Promise.all([
+    mediaOnOffer(studio.studioId, [pack.id]), elementsOf(studio.studioId, [pack.id]),
+  ]);
+  const ids = includedDeliverableIds(elements);
+  const [catalogue, samples] = await Promise.all([
+    catalogueOf(studio.studioId, ids), deliverableSamples(studio.studioId, ids),
+  ]);
 
   return (
-    <main className="q-auth">
-      <div className="q-auth-card q-auth-card-front">
-        <Link href={`/s/${slug}`} className="q-auth-mark q-back">{studio.name}</Link>
-
-        {/*
-          * The package, exactly as the studio laid it out. The empty squares
-          * are the gallery before anything is in it: the client buys this
-          * shape, and the same shape arrives full.
-          */}
-        <PackageOffer
-          audience="client"
-          name={pack.name}
-          about={pack.about ?? ''}
-          price={pack.price === null ? '' : String(pack.price / 100)}
-          currency={pack.currency}
-          elements={elements}
-          media={media}
-          catalogue={catalogue}
-        />
-
-        {/*
-          * Off the offer, not on it. The package is a card now — it is the
-          * gallery — so the way to ask for it needs its own air, or the two
-          * run together and the form reads as part of the product.
-          */}
-        <h2 className="q-section-title q-front-ask">Request this package</h2>
-        <BookingForm
-          slug={studio.slug} studioName={studio.name}
-          packages={[]} media={[]} fixedPackageId={pack.id}
-        />
-      </div>
+    <main>
+      <CustomerPackagePage studioName={studio.name} slug={studio.slug} packageId={pack.id} content={{
+        name: pack.name, about: pack.about ?? '', price: pack.price === null ? '' : String(pack.price / 100),
+        currency: pack.currency, elements, media, catalogue, productSamples: samples,
+      }} />
     </main>
   );
 }

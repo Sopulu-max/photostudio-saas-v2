@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { acceptRequest, declineRequest } from '@/weave/bookings/requests';
 import { sayRequests, type Request } from '@/weave/bookings/shape';
 import { sayWaiting } from '@/weave/dashboard/shape';
+import { BookingAnswers } from '@/components/BookingAnswers';
 
 /**
  * What somebody outside has asked for, and not yet been answered about.
@@ -64,6 +65,12 @@ export function Requests({ waiting, origin, today, heading = true }: {
             </header>
 
             <p className="q-ask-wants">{ask.wants ?? 'No details provided.'}</p>
+            {ask.packageAnswers.length > 0 && (
+              <div>
+                <h3 className="q-label">Package answers</h3>
+                <BookingAnswers answers={ask.packageAnswers} />
+              </div>
+            )}
 
 {/*
               * A statement, not a key. "Requested date:" followed by a date is

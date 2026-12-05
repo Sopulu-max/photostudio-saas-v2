@@ -1,8 +1,11 @@
 import { afterAll, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
 import { theDashboard, upcomingDeadlines, upcomingShoots } from '@/weave/dashboard/actions';
 import { staffingGaps } from '@/weave/dashboard/shape';
+import { recentStudioActivity } from '@/weave/dashboard/activity';
+import { bookingPaymentOverview } from '@/weave/payments/queries';
 
 vi.hoisted(async () => {
   if (!globalThis.WebSocket) {
@@ -11,6 +14,7 @@ vi.hoisted(async () => {
   }
 });
 vi.mock('@/weave/studio', () => ({ whoIsAsking: vi.fn() }));
+vi.mock('server-only', () => ({}));
 
 const studios: string[] = [];
 const today = '2026-12-29';
@@ -54,7 +58,7 @@ it('reads the schedule, delivery counts and work queue for the signed-in studio'
   const bookingId = bookings.find(({ occasion }) => occasion === 'Today')!.id;
   const requestId = bookings.find(({ occasion }) => occasion === 'Pending')!.id;
 
-  const [, { data: gallery }, { data: file }, { data: order }] = await Promise.all([
+  const [, { data: gallery }, { data: file }, { data: orders }] = await Promise.all([
     db.from('crew').insert({ studio_id: studioId, booking_id: bookingId, person_id: crew.id }).throwOnError(),
     db.from('galleries').insert({
       studio_id: studioId, booking_id: bookingId, name: 'Gallery test', pictures_promised: 3,
@@ -62,9 +66,10 @@ it('reads the schedule, delivery counts and work queue for the signed-in studio'
     db.from('files').insert({
       studio_id: studioId, booking_id: bookingId, name: 'test.jpg', storage_path: `${studioId}/test.jpg`,
     }).select('id').single().throwOnError(),
-    db.from('orders').insert({
-      studio_id: studioId, booking_id: bookingId, paid_at: stamp,
-    }).select('id').single().throwOnError(),
+    db.from('orders').insert([
+      { studio_id: studioId, booking_id: bookingId, paid_at: stamp },
+      { studio_id: studioId, booking_id: bookingId, paid_at: null },
+    ]).select('id, paid_at').throwOnError(),
   ]);
   const { data: section } = await db.from('gallery_sections').insert({
     studio_id: studioId, gallery_id: gallery.id, name: 'Gallery',
@@ -73,7 +78,7 @@ it('reads the schedule, delivery counts and work queue for the signed-in studio'
     studio_id: studioId, gallery_id: gallery.id, section_id: section.id, file_id: file.id,
   }).throwOnError();
 
-  const [shoots, dashboard] = await Promise.all([upcomingShoots(today), theDashboard()]);
+  const [shoots, dashboard, activity] = await Promise.all([upcomingShoots(today), theDashboard(), recentStudioActivity()]);
   expect(shoots).toMatchObject([
     { id: bookingId, on: today, at: '10:30:00', crew: ['Studio Crew'], needsCrew: false },
     { occasion: 'Finished today', needsCrew: false },
@@ -85,8 +90,14 @@ it('reads the schedule, delivery counts and work queue for the signed-in studio'
     unscheduled: [{ occasion: 'Undated' }],
     notHandedOver: [{ galleryId: gallery.id, have: 1 }],
     shortOfPromise: [],
-    notSent: [{ id: order.id }],
+    notSent: [{ id: orders.find((order) => order.paid_at !== null)!.id }],
+    unpaidOrders: [{ id: orders.find((order) => order.paid_at === null)!.id }],
   });
+  expect(activity).toEqual(expect.arrayContaining([
+    expect.objectContaining({ action: 'Booking accepted', source: 'Booking record timestamp', href: `/bookings/${bookingId}`, at: expect.stringContaining(today) }),
+    expect.objectContaining({ action: 'Gallery created', href: `/galleries/${gallery.id}`, related: { label: 'Today', href: `/bookings/${bookingId}` } }),
+  ]));
+  expect(activity?.map((entry) => entry.subject)).not.toContain('Another studio');
 
   await db.from('galleries').update({ shared_at: stamp }).eq('studio_id', studioId)
     .eq('id', gallery.id).throwOnError();
@@ -117,6 +128,7 @@ it('shows active gallery deadlines in date order for the signed-in studio', asyn
   const selection = { studio_id: studioId, gallery_id: galleryId, person_id: person.id, kind: 'selection', max_items: 3 };
   await db.from('gallery_collections').insert([
     { ...selection, name: 'Client selects', due_on: today },
+    { ...selection, name: 'Late selects', due_on: '2026-12-28' },
     { ...selection, name: 'Submitted selects', due_on: today, submitted_at: stamp },
     { ...selection, name: 'Later selects', due_on: '2027-01-05' },
   ]).throwOnError();
@@ -141,4 +153,47 @@ it('shows active gallery deadlines in date order for the signed-in studio', asyn
     { kind: 'hub', title: 'Open approval', purpose: 'approval', on: '2027-01-02' },
     { kind: 'expiry', title: 'Shared gallery', on: '2027-01-04' },
   ]);
+  const includingOverdue = await upcomingDeadlines(today, { includeOverdue: true });
+  expect(includingOverdue?.[0]).toMatchObject({ kind: 'selection', title: 'Late selects', on: '2026-12-28' });
+  expect(includingOverdue?.some((deadline) => deadline.title === 'Expired gallery')).toBe(false);
+});
+
+it('traces recorded payments to their invoice and calculates monthly receipts separately from outstanding balances', async () => {
+  const studioId = await studio('Dashboard payments test');
+  const { data: person } = await db.from('people').insert({ studio_id: studioId, name: 'Dashboard Operator' })
+    .select('id').single().throwOnError();
+  vi.mocked(whoIsAsking).mockResolvedValue({
+    studioId, personId: person.id, userId: 'test', studioName: 'Dashboard payments test',
+  });
+  const { data: booking } = await db.from('bookings').insert({
+    studio_id: studioId, occasion: 'Dashboard portrait booking', accepted_at: '2026-11-01T10:00:00Z',
+  }).select('id').single().throwOnError();
+  const scope = { p_studio_id: studioId, p_booking_id: booking.id, p_actor_id: person.id };
+  await db.rpc('issue_booking_invoice', {
+    ...scope, p_description: 'Dashboard portrait booking', p_currency: 'NGN',
+    p_total_minor: 100_000, p_deposit_minor: null, p_instructions: null,
+  }).throwOnError();
+  const { data: invoice } = await db.from('booking_invoices').select('id, number').eq('studio_id', studioId)
+    .eq('booking_id', booking.id).single().throwOnError();
+  const invoiceScope = { ...scope, p_invoice_id: invoice.id };
+  const voided = randomUUID();
+  for (const [id, date, amount] of [
+    [randomUUID(), '2026-10-01', 10_000],
+    [randomUUID(), '2026-11-01', 20_000],
+    [voided, '2026-11-02', 8_000],
+  ] as const) {
+    await db.rpc('record_booking_payment', {
+      ...invoiceScope, p_payment_id: id, p_amount_minor: amount, p_received_on: date, p_reference: null,
+    }).throwOnError();
+  }
+  await db.rpc('void_booking_payment', { ...invoiceScope, p_payment_id: voided }).throwOnError();
+
+  const [overview, activity] = await Promise.all([bookingPaymentOverview('2026-11-25'), recentStudioActivity()]);
+  expect(overview).toMatchObject({ received: [['NGN', 20_000]], outstanding: [['NGN', 70_000]], invoiceCount: 1 });
+  expect(activity).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      area: 'Payments', action: 'Payment recorded', actor: 'Dashboard Operator', source: 'Booking receipt register',
+      href: `/payments/${invoice.number}`, related: { label: 'Booking', href: `/bookings/${booking.id}` },
+    }),
+  ]));
 });

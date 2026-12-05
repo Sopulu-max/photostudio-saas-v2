@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from 'react';
 import { requestBooking } from '@/weave/bookings/requests';
+import { MAX_PACKAGE_ANSWER_LENGTH } from '@/weave/bookings/packageAnswers';
+import type { PackageQuestion } from '@/weave/packages/elements';
 import type { Package } from '@/weave/packages/shape';
 import type { PackageMedia } from '@/weave/packages/media';
 
@@ -14,7 +16,7 @@ import type { PackageMedia } from '@/weave/packages/media';
  * in under a minute, and be told clearly that a person, not a calendar, will
  * answer them.
  */
-export function BookingForm({ slug, studioName, packages, media, fixedPackageId }: {
+export function BookingForm({ slug, studioName, fixedPackageId, preview = false, packageQuestions = [] }: {
   slug: string;
   studioName: string;
   /** What the studio offers. Empty is fine — then it is a plain enquiry. */
@@ -26,6 +28,8 @@ export function BookingForm({ slug, studioName, packages, media, fixedPackageId 
    * Asking again would be the software forgetting what the client just did.
    */
   fixedPackageId?: string;
+  preview?: boolean;
+  packageQuestions?: PackageQuestion[];
 }) {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -55,6 +59,7 @@ export function BookingForm({ slug, studioName, packages, media, fixedPackageId 
       className="q-auth-form"
       onSubmit={(event) => {
         event.preventDefault();
+        if (preview) return;
         const form = new FormData(event.currentTarget);
         setProblem(null);
         start(async () => {
@@ -66,6 +71,10 @@ export function BookingForm({ slug, studioName, packages, media, fixedPackageId 
               wants: String(form.get('wants') ?? ''),
               askedFor: String(form.get('askedFor') ?? '') || null,
               packageId: String(form.get('packageId') ?? '') || null,
+              packageAnswers: packageQuestions.flatMap(({ id, prompt, kind }) => {
+                const value = String(form.get(`question-${id}`) ?? '');
+                return value.trim() ? [{ questionId: id, prompt, kind, value }] : [];
+              }),
             });
             setSentTo(`${window.location.origin}/r/${token}`);
           } catch (err) {
@@ -78,7 +87,7 @@ export function BookingForm({ slug, studioName, packages, media, fixedPackageId 
 
       <label className="q-auth-field">
         <span className="q-label">Name</span>
-        <input className="q-input" name="name" required autoFocus autoComplete="name" />
+        <input className="q-input" name="name" required autoFocus={!fixedPackageId} autoComplete="name" />
       </label>
 
       <label className="q-auth-field">
@@ -109,7 +118,22 @@ export function BookingForm({ slug, studioName, packages, media, fixedPackageId 
         <span className="q-auth-hint">Optional.</span>
       </label>
 
-      <button type="submit" className="q-btn q-btn-primary q-auth-go" disabled={working}>
+      {packageQuestions.length > 0 && (
+        <fieldset className="q-booking-questions">
+          <legend className="q-label">Package questions</legend>
+          <p className="q-auth-hint">Optional</p>
+          {packageQuestions.map(({ id, prompt, kind }) => (
+            <label className="q-auth-field" key={id}>
+              <span className="q-booking-question">{prompt}</span>
+              {kind === 'text'
+                ? <textarea className="q-input" name={`question-${id}`} rows={2} maxLength={MAX_PACKAGE_ANSWER_LENGTH} />
+                : <input className="q-input" name={`question-${id}`} type={kind} step={kind === 'number' ? 'any' : undefined} />}
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      <button type="submit" className="q-btn q-btn-primary q-auth-go" disabled={working} aria-disabled={preview || undefined}>
         {working ? 'Sending' : 'Send request'}
       </button>
     </form>

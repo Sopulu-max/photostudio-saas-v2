@@ -1,11 +1,13 @@
-import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { whoIsAsking } from '@/weave/studio';
 import { onePackage } from '@/weave/packages/actions';
 import { mediaForPackages } from '@/weave/packages/media';
 import { elementsForPackages } from '@/weave/packages/elementActions';
 import { deliverables } from '@/weave/deliverables/actions';
+import { deliverableSamples } from '@/weave/deliverables/queries';
+import { includedDeliverableIds } from '@/weave/packages/elements';
 import { priceLists } from '@/weave/store/actions';
+import { myStudioFront } from '@/weave/bookings/requests';
 import { Designer } from './Designer';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +24,8 @@ export default async function PackageDesignerPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  if (!await whoIsAsking()) redirect('/login');
+  const who = await whoIsAsking();
+  if (!who) redirect('/login');
 
   const { id } = await params;
 
@@ -38,27 +41,19 @@ export default async function PackageDesignerPage({
    * out not to exist wastes four cheap parallel reads, which is the right
    * trade against making every real one wait.
    */
-  const [pack, media, elements, catalogue, lists] = await Promise.all([
+  const [pack, media, elements, catalogue, lists, front] = await Promise.all([
     onePackage(id), mediaForPackages([id]), elementsForPackages([id]),
-    deliverables(), priceLists(),
+    deliverables(), priceLists(), myStudioFront(),
   ]);
   if (!pack) notFound();
+  const samples = await deliverableSamples(who.studioId, includedDeliverableIds(elements));
 
   return (
-    <div className="q-page q-page-wide">
-      <header className="q-page-header">
-        <div>
-          {/* The studio's own name for it, exactly as typed. */}
-          <h1 className="q-page-title">{pack.name}</h1>
-          <p className="q-page-subtitle">
-            <Link className="q-auth-link" href={`/packages/${pack.id}`}>Back to it</Link>
-          </p>
-        </div>
-      </header>
-
+    <div className="q-page q-page-wide q-package-workspace">
       <Designer
-        pack={pack} media={media} elements={elements}
-        catalogue={catalogue} lists={lists}
+        pack={pack} media={media} elements={elements} studioName={who.studioName}
+        publicHref={front?.slug ? `/s/${front.slug}/${pack.id}` : null}
+        catalogue={catalogue} lists={lists} productSamples={samples}
       />
     </div>
   );

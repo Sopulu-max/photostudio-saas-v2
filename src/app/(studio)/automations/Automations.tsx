@@ -67,7 +67,7 @@ export function Automations({
         ) : due.map((d) => {
           const key = `${d.automationId}:${d.galleryId}:${d.personId}`;
           return (
-            <article key={key} className="q-letter">
+            <article key={key} id={`follow-up-${d.automationId}-${d.galleryId}-${d.personId}`} className="q-letter q-dashboard-target">
               <header className="q-letter-head">
                 <strong className="q-letter-to">{d.toName}</strong>
                 <span className="q-meta-sm">{d.to}</span>

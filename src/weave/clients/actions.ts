@@ -19,6 +19,7 @@ type Row = {
   name: string;
   email: string | null;
   phone: string | null;
+  avatar_path: string | null;
   created_at: string;
   bookings: {
     id: string;
@@ -36,7 +37,7 @@ type Row = {
 };
 
 const SELECT =
-  'id, name, email, phone, created_at, '
+  'id, name, email, phone, avatar_path, created_at, '
   + 'bookings:bookings(id, accepted_at, declined_at, requested_at, scheduled_for), '
   + 'orders:orders(currency, paid_at, discount_off, '
   + 'items:order_items(unit_price, quantity))';
@@ -64,6 +65,7 @@ function shape(row: Row, today: string): Client {
     name: row.name,
     email: row.email,
     phone: row.phone,
+    avatarPath: row.avatar_path,
     bookings: bookings.filter((b) => b.accepted_at !== null).length,
     /* Asked for, not answered either way. Declined is answered. */
     waiting: bookings.filter(
@@ -133,25 +135,6 @@ export async function readClient(id: string): Promise<Client | null> {
   if (!data) return null;
 
   return shape(data as unknown as Row, today);
-}
-
-export async function bookingClients(): Promise<Pick<Client, 'id' | 'name' | 'email' | 'phone'>[] | null> {
-  const who = await whoIsAsking();
-  if (!who) return null;
-
-  const { data, error } = await db.from('people')
-    .select('id, name, email, phone, bookings!inner(id)')
-    .eq('studio_id', who.studioId)
-    .eq('bookings.studio_id', who.studioId)
-    .is('joined_at', null)
-    .order('name').order('id')
-    .limit(1, { referencedTable: 'bookings' });
-
-  if (error) {
-    console.error('Booking clients unavailable:', error.code);
-    return null;
-  }
-  return data.map(({ id, name, email, phone }) => ({ id, name, email, phone }));
 }
 
 /** What this client has had done, newest first, for their own page. */

@@ -71,6 +71,15 @@ export type GalleryDeadline = {
   | { kind: 'expiry' }
 );
 
+const hubLabels = {
+  selection: 'Selection due', album: 'Album review due', retouch: 'Retouching due', approval: 'Approval due',
+};
+
+export function deadlineLabel(deadline: GalleryDeadline) {
+  return deadline.kind === 'hub' ? hubLabels[deadline.purpose]
+    : deadline.kind === 'selection' ? 'Client selection due' : 'Gallery access expires';
+}
+
 export function staffingGaps(shoots: ScheduledShoot[]): ScheduledShoot[] {
   return shoots.filter((shoot) => shoot.needsCrew);
 }
