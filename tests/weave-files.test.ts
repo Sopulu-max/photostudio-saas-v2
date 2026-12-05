@@ -37,11 +37,11 @@ afterAll(async () => {
 });
 
 describe('files', () => {
-  it('must belong to a booking', async () => {
+  it('rejects a booking reference that does not exist', async () => {
     const { error } = await db.from('files').insert({
-      studio_id: studioId, storage_path: 'x/1.jpg', name: '1.jpg',
+      studio_id: studioId, booking_id: '00000000-0000-0000-0000-000000000000', storage_path: 'x/1.jpg', name: '1.jpg',
     });
-    expect(error, 'a file with no booking was accepted').not.toBeNull();
+    expect(error?.code).toBe('23503');
   });
 
   it('will not take the same path twice', async () => {
