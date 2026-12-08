@@ -9,11 +9,13 @@ import { galleriesForJob, galleryActivityForJob, galleryTemplates } from '@/weav
 import { priceLists } from '@/weave/store/actions';
 import { crewFor, whoCouldBeOnIt } from '@/weave/crew/actions';
 import { bookingBilling } from '@/weave/payments/queries';
+import { bookingPackageChoices } from '@/weave/bookings/packageQueries';
 import { occasionSuggestions, roleSuggestions } from '@/weave/library/queries';
-import { PackageLines } from '@/components/PackageLines';
 import { BookingAnswers } from '@/components/BookingAnswers';
+import { BookingFormAnswers } from '@/components/BookingFormAnswers';
 import { BookingAmend } from './BookingAmend';
 import { BookingPayments } from './BookingPayments';
+import { BookingPackages } from './BookingPackages';
 import { Crew } from './Crew';
 import { Files } from './Files';
 import { Galleries } from './Galleries';
@@ -41,6 +43,7 @@ function say(action: string, payload: Record<string, unknown>): string {
     return `Moved from ${heading(payload.from)} to ${heading(payload.to)}`;
   }
   if (action === 'invoice_issued') return `Invoice ${payload.number} issued`;
+  if (action === 'packages_changed') return 'Packages updated';
   if (action === 'invoice_voided') return 'Invoice voided';
   if (action === 'payment_recorded') return 'Payment recorded';
   if (action === 'payment_voided') return 'Payment entry voided';
@@ -74,7 +77,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
    * nine cheap parallel reads, which is the right trade against making every
    * real one wait.
    */
-  const [booking, onIt, team, files, galleries, galleryActivity, templates, lists, billing, head, occasions, roles] = await Promise.all([
+  const [booking, onIt, team, files, galleries, galleryActivity, templates, lists, billing, head, occasions, roles, packageCatalogue] = await Promise.all([
     readBooking(id),
     crewFor(id),
     whoCouldBeOnIt(),
@@ -87,6 +90,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
     headers(),
     occasionSuggestions(who.studioId),
     roleSuggestions(who.studioId),
+    bookingPackageChoices(who.studioId),
   ]);
   if (!booking) notFound();
 
@@ -118,7 +122,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                 {booking.clientName ?? 'Unnamed client'}
               </Link>
             ) : (
-              booking.clientName ?? 'No client'
+              booking.requesterName ?? 'No client'
             )}
           </h1>
           {/* The studio's own word for the day, exactly as typed. */}
@@ -144,6 +148,15 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       <div className="q-stack q-stack-md">
       <BookingAmend booking={booking} occasions={occasions} />
 
+      {booking.formSubmission && (
+        <section className="q-card q-stack q-stack-sm" aria-labelledby="booking-form-answers-heading">
+          <h2 className="q-section-title" id="booking-form-answers-heading">Booking form</h2>
+          <p className="q-reading">{booking.formSubmission.title}</p>
+          {booking.askedFor && <p className="q-meta">Preferred date · {sayWhen(booking.askedFor, null)}</p>}
+          <BookingFormAnswers submission={booking.formSubmission} />
+        </section>
+      )}
+
       {booking.packageAnswers.length > 0 && (
         <section className="q-card q-stack q-stack-sm" aria-labelledby="booking-answers-heading">
           <h2 className="q-section-title" id="booking-answers-heading">Package answers</h2>
@@ -151,12 +164,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         </section>
       )}
 
-      {billing && billing.packages.length > 0 && (
-        <section className="q-card q-stack q-stack-sm" aria-labelledby="booking-packages-heading">
-          <h2 className="q-section-title" id="booking-packages-heading">Packages</h2>
-          <PackageLines lines={billing.packages} />
-        </section>
-      )}
+      {billing && <BookingPackages bookingId={booking.id} billing={billing} catalogue={packageCatalogue} />}
 
       <BookingPayments bookingId={booking.id} billing={billing} origin={origin} today={today} />
 

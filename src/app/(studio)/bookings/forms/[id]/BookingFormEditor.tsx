@@ -1,0 +1,202 @@
+'use client';
+
+import Link from 'next/link';
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Copy, Plus, Trash2 } from 'lucide-react';
+import { useState, useTransition } from 'react';
+import { BookingIntakeFields } from '@/components/BookingIntakeFields';
+import { PickPackage } from '@/components/PickPackage';
+import { saveBookingForm } from '@/weave/bookings/forms';
+import { adjustPackageQuantity, selectedPackageLines, type PackageChoice } from '@/weave/bookings/packageSelection';
+import type { PackageQuantity } from '@/weave/bookings/shape';
+import {
+  BOOKING_FORM_FIELD_TYPES, MAX_BOOKING_FORM_FIELDS,
+  type BookingFormDesign, type BookingFormField, type BookingFormFieldType, type StudioBookingForm,
+} from '@/weave/bookings/formShape';
+
+function designOf(form: StudioBookingForm): BookingFormDesign {
+  const { title, introduction, askDate, askDetails, askPackages, fields } = form;
+  return { title, introduction, askDate, askDetails, askPackages, fields };
+}
+
+type Publication = 'publish' | 'unpublish';
+
+export function BookingFormEditor({ form, studioName, origin, catalogue }: {
+  form: StudioBookingForm; studioName: string; origin: string; catalogue: PackageChoice[];
+}) {
+  const [saved, setSaved] = useState(form);
+  const [draft, setDraft] = useState(() => designOf(form));
+  const [fieldType, setFieldType] = useState<BookingFormFieldType>('text');
+  const [problem, setProblem] = useState('');
+  const [notice, setNotice] = useState('');
+  const [pending, start] = useTransition();
+  const [previewPackages, setPreviewPackages] = useState<PackageQuantity[]>([]);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(designOf(saved));
+  const path = `/f/${saved.token}`;
+
+  function change(patch: Partial<BookingFormDesign>) {
+    setDraft((current) => ({ ...current, ...patch }));
+    setNotice('');
+    setProblem('');
+  }
+
+  function editField(id: string, patch: Partial<BookingFormField>) {
+    change({ fields: draft.fields.map((field) => field.id === id ? { ...field, ...patch } : field) });
+  }
+
+  function moveField(index: number, by: number) {
+    const next = index + by;
+    if (next < 0 || next >= draft.fields.length) return;
+    const fields = [...draft.fields];
+    [fields[index], fields[next]] = [fields[next], fields[index]];
+    change({ fields });
+  }
+
+  function save(publication?: Publication) {
+    setNotice('');
+    setProblem('');
+    start(async () => {
+      try {
+        const next = await saveBookingForm({
+          id: saved.id, revisedAt: saved.revisedAt, design: publication === 'unpublish' ? designOf(saved) : draft, publication,
+        });
+        setSaved(next);
+        if (publication !== 'unpublish') setDraft(designOf(next));
+        setNotice(publication === 'publish' ? 'Form published' : publication === 'unpublish' ? 'Form unpublished' : 'Changes saved');
+      } catch (error) {
+        setProblem(error instanceof Error ? error.message : 'Could not save the booking form.');
+      }
+    });
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(`${origin}${path}`);
+      setNotice('Link copied');
+    } catch {
+      setProblem('Could not copy the link. Select it in the link field to copy it.');
+    }
+  }
+
+  return (
+    <div className="q-page q-page-wide q-bookform-workspace">
+      <Link className="q-gallery-back q-plain-link" href="/bookings/forms"><ArrowLeft size={15} aria-hidden="true" /> Booking forms</Link>
+      <header className="q-page-header q-bookings-heading q-bookform-editor-heading">
+        <div className="q-bookform-title">
+          <h1 className="q-page-title">{saved.title}</h1>
+          <span className="q-bookform-status" data-live={!!saved.publishedAt || undefined}>{saved.publishedAt ? 'Published' : 'Draft'}</span>
+        </div>
+        <div className="q-bookings-heading-actions">
+          <Link href={`/bookings/requests?form=${saved.id}`} className="q-btn q-btn-secondary q-btn-sm">Submissions</Link>
+          <button type="submit" form="booking-form-settings" className="q-btn q-btn-secondary q-btn-sm" disabled={pending || !dirty}>Save changes</button>
+          <button className={`q-btn q-btn-${saved.publishedAt ? 'ghost' : 'primary'} q-btn-sm`} type="button" disabled={pending}
+            onClick={() => save(saved.publishedAt ? 'unpublish' : 'publish')}>
+            {saved.publishedAt ? 'Unpublish' : 'Publish form'}
+          </button>
+        </div>
+      </header>
+      <div className="q-bookform-feedback">
+        <p className="q-meta-sm" role="status">{pending ? 'Saving…' : notice || (dirty ? 'Unsaved changes' : '')}</p>
+        {problem && <p className="q-auth-problem" role="alert">{problem}</p>}
+      </div>
+      {saved.publishedAt && <div className="q-bookform-share">
+        <label className="q-auth-field">
+          <span className="q-label">Public form link</span>
+          <input className="q-input" value={`${origin}${path}`} readOnly onFocus={(event) => event.currentTarget.select()} />
+        </label>
+        <button className="q-btn q-btn-secondary q-btn-sm" type="button" onClick={() => void copyLink()}><Copy size={15} aria-hidden="true" /> Copy link</button>
+        <a href={path} target="_blank" rel="noreferrer" className="q-btn q-btn-ghost q-btn-sm">Open form <ArrowUpRight size={15} aria-hidden="true" /></a>
+      </div>}
+      <div className="q-bookform-builder">
+        <form className="q-bookform-settings" id="booking-form-settings" onSubmit={(event) => { event.preventDefault(); save(); }}>
+          <fieldset disabled={pending} className="q-bookform-editor-fields">
+            <legend className="q-reading">Form settings</legend>
+            <label className="q-auth-field">
+              <span className="q-label">Form name</span>
+              <input className="q-input" value={draft.title} required maxLength={120} onChange={(event) => change({ title: event.target.value })} />
+            </label>
+            <label className="q-auth-field">
+              <span className="q-label">Introduction</span>
+              <textarea className="q-input" value={draft.introduction} rows={3} maxLength={1800}
+                onChange={(event) => change({ introduction: event.target.value })} />
+            </label>
+            <fieldset className="q-bookform-standard">
+              <legend className="q-label">Booking fields</legend>
+              <label><input type="checkbox" checked={draft.askDate} onChange={(event) => change({ askDate: event.target.checked })} /> Preferred date</label>
+              <label><input type="checkbox" checked={draft.askDetails} onChange={(event) => change({ askDetails: event.target.checked })} /> Booking details</label>
+              <label><input type="checkbox" checked={draft.askPackages} onChange={(event) => change({ askPackages: event.target.checked })} /> Packages</label>
+            </fieldset>
+            <section className="q-bookform-questions" aria-label="Custom questions">
+              <h2 className="q-reading">Custom questions</h2>
+              {draft.fields.map((field, index) => (
+                <fieldset className="q-bookform-question" key={field.id}>
+                  <legend className="q-label">Question {index + 1}</legend>
+                  <div className="q-bookform-question-actions">
+                    <button type="button" className="q-gallery-icon-button" aria-label={`Move question ${index + 1} up`}
+                      disabled={index === 0} onClick={() => moveField(index, -1)}><ArrowUp size={15} aria-hidden="true" /></button>
+                    <button type="button" className="q-gallery-icon-button" aria-label={`Move question ${index + 1} down`}
+                      disabled={index === draft.fields.length - 1} onClick={() => moveField(index, 1)}><ArrowDown size={15} aria-hidden="true" /></button>
+                    <button type="button" className="q-gallery-icon-button" aria-label={`Remove question ${index + 1}`}
+                      onClick={() => change({ fields: draft.fields.filter((question) => question.id !== field.id) })}><Trash2 size={15} aria-hidden="true" /></button>
+                  </div>
+                  <label className="q-auth-field">
+                    <span className="q-label">Question label</span>
+                    <input className="q-input" value={field.label} required maxLength={160}
+                      onChange={(event) => editField(field.id, { label: event.target.value })} />
+                  </label>
+                  <label className="q-auth-field">
+                    <span className="q-label">Answer type</span>
+                    <select value={field.type} className="q-input"
+                      onChange={(event) => editField(field.id, { type: event.target.value as BookingFormFieldType })}>
+                      {BOOKING_FORM_FIELD_TYPES.map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+                    </select>
+                  </label>
+                  {field.type === 'choice' && <label className="q-auth-field">
+                    <span className="q-label">Options</span>
+                    <textarea className="q-input" rows={3} placeholder="One option per line" value={field.options.join('\n')}
+                      onChange={(event) => editField(field.id, { options: event.target.value.split('\n') })} />
+                  </label>}
+                  <label className="q-bookform-check">
+                    <input type="checkbox" checked={field.required} onChange={(event) => editField(field.id, { required: event.target.checked })} /> Required
+                  </label>
+                </fieldset>
+              ))}
+              {draft.fields.length < MAX_BOOKING_FORM_FIELDS && (
+                <div className="q-bookform-add-field">
+                  <label className="q-auth-field">
+                    <span className="q-label">New question type</span>
+                    <select className="q-input" value={fieldType} onChange={(event) => setFieldType(event.target.value as BookingFormFieldType)}>
+                      {BOOKING_FORM_FIELD_TYPES.map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" className="q-btn q-btn-secondary q-btn-sm"
+                    onClick={() => change({ fields: [...draft.fields, { id: crypto.randomUUID(), label: '', type: fieldType, required: false, options: [] }] })}>
+                    <Plus size={15} aria-hidden="true" /> Add question
+                  </button>
+                </div>
+              )}
+            </section>
+          </fieldset>
+        </form>
+        <section className="q-bookform-preview" aria-labelledby="booking-form-preview">
+          <h2 id="booking-form-preview" className="q-reading">Client preview</h2>
+          <article className="q-bookform-document" data-surface="client">
+            <header className="q-bookform-document-header">
+              <span className="q-label">{studioName}</span>
+              <h3 className="q-page-title">{draft.title || 'Untitled form'}</h3>
+              {draft.introduction && <p>{draft.introduction}</p>}
+            </header>
+            <BookingIntakeFields design={draft} />
+            {draft.askPackages && (
+              <section className="q-stack q-stack-sm q-bookform-package-preview" aria-labelledby="preview-booking-packages">
+                <h4 className="q-reading" id="preview-booking-packages">Packages</h4>
+                <PickPackage catalogue={catalogue} selection={selectedPackageLines(previewPackages, catalogue)} disabled={false}
+                  onAdjust={(id, delta) => setPreviewPackages((current) => adjustPackageQuantity(current, id, delta))} />
+              </section>
+            )}
+            <button className="q-btn q-btn-primary" type="button" disabled>Send booking request</button>
+          </article>
+        </section>
+      </div>
+    </div>
+  );
+}

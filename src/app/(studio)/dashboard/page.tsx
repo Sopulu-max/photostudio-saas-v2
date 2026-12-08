@@ -71,7 +71,7 @@ function RecordGroup({ title, records }: { title: string; records: RecordLink[] 
 
 function BookingsPanel({ work, shoots, today }: { work: Dashboard | null; shoots: ScheduledShoot[] | null; today: string }) {
   const requests = work?.unanswered.map((request) => ({
-    id: request.id, title: request.clientName ?? 'Unnamed client', href: `/bookings#request-${request.id}`,
+    id: request.id, title: request.clientName ?? 'Unnamed client', href: `/bookings/requests#request-${request.id}`,
     detail: [request.wants, sayWaiting(request.requestedAt, asDate(today))].filter(Boolean).join(' · '),
   })) ?? [];
   const unstaffed = shoots ? staffingGaps(shoots).map((shoot) => ({

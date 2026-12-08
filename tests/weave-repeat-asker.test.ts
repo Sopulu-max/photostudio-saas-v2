@@ -37,7 +37,7 @@ beforeAll(async () => {
   if (error) throw error;
   studioId = studio.id;
 
-  // Two requests from one address: two people, exactly as requestBooking does.
+  // Older public requests could leave two people with one address.
   const { data: first } = await db.from('people')
     .insert({ studio_id: studioId, name: 'Asked Twice', email }).select('id').single();
   firstPersonId = first!.id;

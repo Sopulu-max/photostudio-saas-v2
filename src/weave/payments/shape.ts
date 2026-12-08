@@ -57,6 +57,8 @@ export type InvoicePrice =
 
 export type BookingBilling = {
   confirmed: boolean;
+  packageRevision: string;
+  canEditPackages: boolean;
   packages: BookingPackage[];
   price: InvoicePrice;
   invoices: BookingInvoice[];

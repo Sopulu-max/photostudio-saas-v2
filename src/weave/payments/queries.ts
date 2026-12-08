@@ -2,7 +2,7 @@ import 'server-only';
 
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
-import type { BookingPackage } from '@/weave/bookings/shape';
+import { BOOKING_PACKAGE_COLUMNS, bookedPackageOf, type BookingPackageRow } from '@/weave/bookings/packageSelection';
 import {
   INVOICE_TOKEN, invoiceBalance, priceForInvoice,
   type BookingBilling, type BookingInvoice, type ClientInvoice, type InvoicePackageLine, type InvoiceSummary, type InvoiceTerms,
@@ -28,10 +28,6 @@ type SummaryRow = {
 };
 
 type TermsRow = SummaryRow & { instructions: string | null; package_lines: InvoicePackageLine[] };
-type PackageRow = {
-  position: number; package_id: string | null; name: string;
-  quantity: number; unit_price_minor: number | null; currency: string;
-};
 type ReceiptRow = { id: string; amount_minor: number; received_on: string };
 type StudioInvoiceRow = TermsRow & {
   id: string;
@@ -162,7 +158,7 @@ export async function bookingBilling(bookingId: string): Promise<BookingBilling 
 
   const [booking, invoices] = await Promise.all([
     db.from('bookings')
-      .select('accepted_at, packages:booking_packages(position, package_id, name, quantity, unit_price_minor, currency)')
+      .select(`accepted_at, requested_at, declined_at, updated_at, packages:booking_packages(${BOOKING_PACKAGE_COLUMNS})`)
       .eq('studio_id', who.studioId).eq('id', bookingId)
       .eq('packages.studio_id', who.studioId)
       .order('position', { referencedTable: 'packages' }).maybeSingle(),
@@ -180,13 +176,15 @@ export async function bookingBilling(bookingId: string): Promise<BookingBilling 
   }
   if (!booking.data) return null;
 
-  const row = booking.data as unknown as { accepted_at: string | null; packages: PackageRow[] };
-  const packages: BookingPackage[] = row.packages.map((pack) => ({
-    position: pack.position, packageId: pack.package_id, name: pack.name,
-    quantity: pack.quantity, unitMinor: pack.unit_price_minor, currency: pack.currency,
-  }));
+  const row = booking.data as unknown as {
+    accepted_at: string | null; requested_at: string | null; declined_at: string | null;
+    updated_at: string; packages: BookingPackageRow[];
+  };
+  const packages = row.packages.map(bookedPackageOf);
   return {
     confirmed: row.accepted_at !== null,
+    packageRevision: row.updated_at,
+    canEditPackages: !row.declined_at && Boolean(row.accepted_at || row.requested_at),
     packages,
     price: priceForInvoice(packages),
     invoices: ((invoices.data ?? []) as unknown as StudioInvoiceRow[]).map(studioInvoice),

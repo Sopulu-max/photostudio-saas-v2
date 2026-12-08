@@ -1,4 +1,5 @@
 import type { AnswerKind } from '@/weave/packages/elements';
+import type { BookingFormSubmission } from './formShape';
 
 /**
  * What a booking is, and what the board's columns are.
@@ -92,8 +93,11 @@ export type Board = { turn: Turn; heading: string; absent: string; bookings: Boo
  */
 export type Request = {
   id: string;
+  clientId: string | null;
   wants: string | null;
   packageAnswers: PackageAnswer[];
+  formId?: string | null;
+  formSubmission?: BookingFormSubmission | null;
   /** The date they asked for. Not a schedule — nothing is in the diary yet. */
   askedFor: string | null;
   askedBy: string | null;
@@ -101,6 +105,11 @@ export type Request = {
   requestedAt: string;
   /** Where the asker reads the answer. The studio sends them here. */
   token: string | null;
+};
+
+export type PendingRequest = Request & {
+  packages: BookingPackage[];
+  packageRevision: string;
 };
 
 /** The wording and reply captured together at submission. */
@@ -121,6 +130,7 @@ export type RequestAsAsked = {
   studioName: string;
   studioSlug: string;
   wants: string | null;
+  formSubmission: BookingFormSubmission | null;
   askedFor: string | null;
   requestedAt: string;
   answer: 'waiting' | 'taken' | 'turned away';

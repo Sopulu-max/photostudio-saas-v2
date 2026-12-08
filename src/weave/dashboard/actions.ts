@@ -28,8 +28,9 @@ export async function theDashboard(): Promise<(Dashboard & { unpaidOrders: Dashb
   const [waiting, withoutDate, unshared, galleries, orders] = await Promise.all([
     /* Asked, and not yet answered either way. */
     db.from('bookings')
-      .select('id, wants, requested_at, client:people(name)')
+      .select('id, wants, requested_at, requester_name, client:people(name)')
       .eq('studio_id', studio)
+      .eq('client.studio_id', studio)
       .not('requested_at', 'is', null)
       .is('accepted_at', null).is('declined_at', null)
       .order('requested_at', { ascending: true }),
@@ -80,10 +81,10 @@ export async function theDashboard(): Promise<(Dashboard & { unpaidOrders: Dashb
   if (Object.values(reads).some((result) => result.error)) return null;
 
   const unanswered: UnansweredRequest[] = ((waiting.data ?? []) as unknown as {
-    id: string; wants: string | null; requested_at: string; client: { name: string } | null;
+    id: string; wants: string | null; requested_at: string; requester_name: string | null; client: { name: string } | null;
   }[]).map((row) => ({
     id: row.id, wants: row.wants, requestedAt: row.requested_at,
-    clientName: row.client?.name ?? null,
+    clientName: row.requester_name ?? row.client?.name ?? null,
   }));
 
   const unscheduled = ((withoutDate.data ?? []) as unknown as {

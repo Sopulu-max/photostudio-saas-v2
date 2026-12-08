@@ -143,7 +143,7 @@ describe('a request is a booking nobody has answered', () => {
 
 describe('how waiting is said', () => {
   const one = (over: Partial<Request> = {}): Request => ({
-    id: 'a', wants: 'A sitting', askedFor: null, askedBy: 'Ada',
+    id: 'a', clientId: null, wants: 'A sitting', askedFor: null, askedBy: 'Ada',
     askedByEmail: 'ada@weave.test', requestedAt: new Date().toISOString(),
     token: 'tok', packageAnswers: [], ...over,
   });

@@ -4,18 +4,15 @@ import Link from 'next/link';
 import { Minus, Plus, Search } from 'lucide-react';
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { MAX_PACKAGE_QUANTITY } from '@/weave/bookings/shape';
-import type { Package } from '@/weave/packages/shape';
-import type { InvoicePackageLine } from '@/weave/payments/shape';
+import type { PackageChoice, SelectedPackage } from '@/weave/bookings/packageSelection';
 import { money } from '@/weave/store/shape';
 
-export type PackageChoice = Pick<Package, 'id' | 'name' | 'price' | 'currency'> & { promise: string };
-export type SelectedPackage = InvoicePackageLine & { packageId: string; currency: string };
-
-export function PickPackage({ catalogue, selection, onAdjust, disabled }: {
+export function PickPackage({ catalogue, selection, onAdjust, disabled, showCatalogueLink = false }: {
   catalogue: PackageChoice[];
   selection: SelectedPackage[];
   onAdjust: (packageId: string, delta: -1 | 1) => void;
   disabled: boolean;
+  showCatalogueLink?: boolean;
 }) {
   const id = useId();
   const listId = `${id}-packages`;
@@ -72,12 +69,11 @@ export function PickPackage({ catalogue, selection, onAdjust, disabled }: {
     }
   }
 
-  if (catalogue.length === 0) {
-    return <p className="q-note">No packages. <Link className="q-auth-link" href="/packages">Add a package</Link>.</p>;
-  }
-
   return (
     <>
+      {catalogue.length === 0 ? (
+        <p className="q-note">No packages available.{showCatalogueLink && <> <Link className="q-auth-link" href="/packages">Add a package</Link>.</>}</p>
+      ) : (
       <div className="q-auth-field">
         <label htmlFor={id} className="q-label">Find a package</label>
         <div className="q-picker-control">
@@ -126,6 +122,7 @@ export function PickPackage({ catalogue, selection, onAdjust, disabled }: {
           </div>
         )}
       </div>
+      )}
 
       {selection.length > 0 && (
         <ul className="q-booking-package-lines" aria-label="Selected packages">

@@ -7,7 +7,10 @@ import { avatarUrls } from '@/weave/people/avatarStorage';
 import { galleryForAcceptedJob } from '@/weave/packages/accepting';
 import { invoiceFrom, paymentFrom } from '@/weave/payments/forms';
 import { INVOICE_TOKEN } from '@/weave/payments/shape';
-import { COLUMNS, MAX_PACKAGE_QUANTITY, type Board, type BookingListEntry, type PackageAnswer, type PackageQuantity, type Turn } from './shape';
+import { BOOKING_FORM_ID, type BookingFormField, type BookingFormSubmission } from './formShape';
+import { captureBookingFormResponse } from './formValidation';
+import { COLUMNS, type Board, type BookingListEntry, type PackageAnswer, type PackageQuantity, type Turn } from './shape';
+import { packageWriteLines } from './packageSelection';
 
 /**
  * Bookings, read as a board.
@@ -118,6 +121,7 @@ export async function createBooking(input: {
   clientId?: string | null;
   /** Optional invoice and initial payment fields from the studio's form. */
   billing?: FormData;
+  form?: { id: string; revisedAt: string; answers: Record<string, string>; details?: string; preferredDate?: string };
   clientName: string;
   /** How to reach them. Both required: a client nobody can reach is a dead end. */
   clientEmail?: string | null;
@@ -188,17 +192,11 @@ export async function createBooking(input: {
   if (!INVOICE_TOKEN.test(id)) return { problem: 'Reload the form to start a booking.' };
   const clientId = input.clientId || null;
   if (clientId && !INVOICE_TOKEN.test(clientId)) return { problem: 'The selected client is unavailable.' };
-  const selection = input.packages ?? [];
-  if (!Array.isArray(selection)) return { problem: 'Invalid package selection.' };
-  const packageIds = new Set<string>();
-  const packages = [];
-  for (const line of selection) {
-    if (!line || !INVOICE_TOKEN.test(line.packageId) || packageIds.has(line.packageId)
-      || !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > MAX_PACKAGE_QUANTITY) {
-      return { problem: 'Invalid package quantities.' };
-    }
-    packageIds.add(line.packageId);
-    packages.push({ package_id: line.packageId, quantity: line.quantity });
+  let packages;
+  try {
+    packages = packageWriteLines(input.packages ?? []);
+  } catch (failure) {
+    return { problem: failure instanceof Error ? failure.message : 'Invalid package selection.' };
   }
   const crew = [];
   const seen = new Set<string>();
@@ -221,7 +219,7 @@ export async function createBooking(input: {
     }
   }
 
-  const { data: created, error } = await db.rpc('start_studio_booking', {
+  const args = {
     p_studio_id: who.studioId, p_actor_id: who.personId, p_booking_id: id,
     p_booking: {
       ...(clientId ? { client_id: clientId } : {}),
@@ -231,7 +229,40 @@ export async function createBooking(input: {
       scheduled_for: on, at, crew,
     },
     p_invoice: invoice,
-  });
+  };
+  let formArgs;
+  if (input.form) {
+    if (!BOOKING_FORM_ID.test(input.form.id)) return { problem: 'Booking form unavailable.' };
+    const { data: form, error } = await db.from('booking_forms').select('fields, ask_date, ask_details, updated_at')
+      .eq('studio_id', who.studioId).eq('id', input.form.id).maybeSingle();
+    if (error) {
+      console.error('Could not read the selected booking form:', error.code);
+      return { problem: 'Could not read the selected booking form. Try again.' };
+    }
+    if (!form || form.updated_at !== input.form.revisedAt) {
+      return { problem: 'The booking form changed or is unavailable. Reload the form and try again.' };
+    }
+    try {
+      const response = captureBookingFormResponse({
+        askDate: form.ask_date, askDetails: form.ask_details, fields: form.fields as BookingFormField[],
+      }, { ...input.form, details: input.form.details ?? input.wants, answers: input.form.answers ?? {} });
+      formArgs = {
+        p_booking: {
+          ...args.p_booking, wants: response.details,
+          ...(response.preferredDate && { asked_for: response.preferredDate }),
+        },
+        p_form_id: input.form.id,
+        p_form_revision: input.form.revisedAt,
+        p_answers: response.answers,
+      };
+    } catch (error) {
+      return { problem: error instanceof Error ? error.message : 'Invalid booking form answers.' };
+    }
+  }
+
+  const { data: created, error } = formArgs
+    ? await db.rpc('start_studio_booking_with_form', { ...args, ...formArgs })
+    : await db.rpc('start_studio_booking', args);
   if (error) {
     if (error.code === 'P0001') return { problem: error.message };
     console.error('Could not start booking:', error.code);
@@ -274,8 +305,11 @@ export type BookingDetail = {
    *  deleted and the booking stands, because the history is worth more. */
   clientId: string | null;
   clientName: string | null;
+  requesterName: string | null;
   wants: string | null;
   packageAnswers: PackageAnswer[];
+  formSubmission: BookingFormSubmission | null;
+  askedFor: string | null;
   turn: Turn;
   occasion: string | null;
   occasionOn: string | null;
@@ -291,9 +325,11 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
 
   const [booking, log] = await Promise.all([
     db.from('bookings')
-      .select('id, wants, package_answers, turn, occasion, occasion_on, scheduled_for, at, created_at, client_id, client:people(name)')
+      .select('id, wants, package_answers, form_submission, turn, occasion, occasion_on, asked_for, scheduled_for, '
+        + 'at, created_at, client_id, requester_name, client:people(name)')
       .eq('id', id)
       .eq('studio_id', who.studioId)
+      .eq('client.studio_id', who.studioId)
       .maybeSingle(),
     db.from('events')
       .select('id, action, at, payload')
@@ -310,18 +346,21 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
   if (!booking.data) return null;
 
   const row = booking.data as unknown as {
-    id: string; wants: string | null; package_answers: PackageAnswer[]; turn: Turn;
+    id: string; wants: string | null; package_answers: PackageAnswer[]; form_submission: BookingFormSubmission | null; turn: Turn;
     occasion: string | null; occasion_on: string | null;
-    scheduled_for: string | null; at: string | null;
-    created_at: string; client_id: string | null; client: { name: string } | null;
+    asked_for: string | null; scheduled_for: string | null; at: string | null;
+    created_at: string; client_id: string | null; requester_name: string | null; client: { name: string } | null;
   };
 
   return {
     id: row.id,
     clientId: row.client_id,
     clientName: row.client?.name ?? null,
+    requesterName: row.requester_name,
     wants: row.wants,
     packageAnswers: row.package_answers,
+    formSubmission: row.form_submission,
+    askedFor: row.asked_for,
     turn: row.turn,
     occasion: row.occasion,
     occasionOn: row.occasion_on,

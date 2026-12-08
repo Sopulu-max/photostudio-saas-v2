@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { requestAsAsked } from '@/weave/bookings/requests';
+import { BookingFormAnswers } from '@/components/BookingFormAnswers';
+import { PackageLines } from '@/components/PackageLines';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,7 +50,7 @@ export default async function RequestPage({ params }: {
 
         <p className="q-auth-says">
           {ask.answer === 'waiting'
-            ? `Submitted ${asked}. They will respond by email.`
+            ? `Submitted ${asked}. The studio can reply here.`
             : ask.answer === 'taken'
               ? `Submitted ${asked}. Accepted.`
               : `Submitted ${asked}.`}
@@ -63,7 +65,7 @@ export default async function RequestPage({ params }: {
 
         <div className="q-asked">
           <span className="q-label">Your request</span>
-          <p className="q-reply-body">{ask.wants ?? 'No details provided.'}</p>
+          {ask.wants && <p className="q-reply-body">{ask.wants}</p>}
           {ask.askedFor && (
             <p className="q-meta">
               For{' '}
@@ -72,6 +74,11 @@ export default async function RequestPage({ params }: {
               })}
             </p>
           )}
+          {ask.formSubmission && <div className="q-stack q-stack-xs">
+            <strong className="q-strong">{ask.formSubmission.title}</strong>
+            <BookingFormAnswers submission={ask.formSubmission} />
+            {!!ask.formSubmission.requestedPackages?.length && <PackageLines lines={ask.formSubmission.requestedPackages} />}
+          </div>}
         </div>
 
         {ask.answer === 'turned away' && (

@@ -85,12 +85,7 @@ describe('the client list, said as the studio', () => {
   });
 });
 
-describe('the duplicates every enquiry creates', () => {
-  /*
-   * `requestBooking` writes a NEW person every time, deliberately: matching on
-   * a typed email would hand a stranger somebody else's history. The merge
-   * that answers for it does not exist, so the list says so.
-   */
+describe('duplicate client records', () => {
   it('finds people who share an email address', () => {
     const groups = duplicatesOf([
       client({ name: 'Ada Okafor', email: 'ada@example.com' }),

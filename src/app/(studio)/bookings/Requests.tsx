@@ -2,9 +2,15 @@
 
 import { useState, useTransition } from 'react';
 import { acceptRequest, declineRequest } from '@/weave/bookings/requests';
-import { sayRequests, type Request } from '@/weave/bookings/shape';
+import { sayRequests, type PendingRequest } from '@/weave/bookings/shape';
 import { sayWaiting } from '@/weave/dashboard/shape';
 import { BookingAnswers } from '@/components/BookingAnswers';
+import { BookingFormAnswers } from '@/components/BookingFormAnswers';
+import { EditPackageSelection } from '@/components/EditPackageSelection';
+import { PackageLines } from '@/components/PackageLines';
+import { beginPackageEdit, packageEditChanged, type BookingPackageEdit, type PackageChoice } from '@/weave/bookings/packageSelection';
+import type { ClientMatch } from '@/weave/clients/shape';
+import { PickClient } from './new/PickClient';
 
 /**
  * What somebody outside has asked for, and not yet been answered about.
@@ -18,8 +24,9 @@ import { BookingAnswers } from '@/components/BookingAnswers';
  * an operator do the subtraction and the answer to that subtraction is the
  * whole point.
  */
-export function Requests({ waiting, origin, today, heading = true }: {
-  waiting: Request[];
+export function Requests({ waiting, catalogue, origin, today, heading = true }: {
+  waiting: PendingRequest[];
+  catalogue: PackageChoice[];
   today: string;
   /** Written out in full, because the studio has to paste it into a message. */
   origin: string;
@@ -35,6 +42,8 @@ export function Requests({ waiting, origin, today, heading = true }: {
   const [answeringId, setAnsweringId] = useState<string | null>(null);
   const [mode, setMode] = useState<'take' | 'decline'>('take');
   const [working, start] = useTransition();
+  const [clientChoice, setClientChoice] = useState<ClientMatch | null>();
+  const [packageEdit, setPackageEdit] = useState<BookingPackageEdit | null>(null);
 
   const run = (fn: () => Promise<unknown>) => {
     setProblem(null);
@@ -64,11 +73,23 @@ export function Requests({ waiting, origin, today, heading = true }: {
               <span className="q-ask-waited">{sayWaiting(ask.requestedAt, asOf)}</span>
             </header>
 
-            <p className="q-ask-wants">{ask.wants ?? 'No details provided.'}</p>
+            {ask.wants && <p className="q-ask-wants">{ask.wants}</p>}
+            {ask.formSubmission && (
+              <div className="q-stack q-stack-xs">
+                <h3 className="q-label">{ask.formSubmission.title}</h3>
+                {ask.formSubmission.answers.length > 0 && <BookingFormAnswers submission={ask.formSubmission} />}
+              </div>
+            )}
             {ask.packageAnswers.length > 0 && (
               <div>
                 <h3 className="q-label">Package answers</h3>
                 <BookingAnswers answers={ask.packageAnswers} />
+              </div>
+            )}
+            {ask.packages.length > 0 && (answeringId !== ask.id || mode === 'decline') && (
+              <div className="q-stack q-stack-xs">
+                <h3 className="q-label">Requested packages</h3>
+                <PackageLines lines={ask.packages} />
               </div>
             )}
 
@@ -104,13 +125,42 @@ export function Requests({ waiting, origin, today, heading = true }: {
                   const form = new FormData(event.currentTarget);
                   const saying = String(form.get('saying') ?? '');
                   const because = String(form.get('because') ?? '');
-                  run(() => mode === 'take'
-                    ? acceptRequest({ bookingId: ask.id, saying })
-                    : declineRequest({ bookingId: ask.id, because, saying }));
+                  if (mode === 'decline') {
+                    run(() => declineRequest({ bookingId: ask.id, because, saying }));
+                  } else if (clientChoice !== undefined) {
+                    run(() => acceptRequest({
+                      bookingId: ask.id, clientId: clientChoice?.id ?? null, saying,
+                      packageEdit: packageEdit && packageEditChanged(packageEdit, ask.packages) ? packageEdit : undefined,
+                    }));
+                  }
                 }}
               >
+                {mode === 'take' && (
+                  <>
+                    <PickClient
+                      client={clientChoice ?? null}
+                      disabled={working}
+                      onSelect={setClientChoice}
+                      initialQuery={ask.askedByEmail ?? ask.askedBy ?? ''}
+                      excludeId={ask.clientId}
+                      addLabel={ask.clientId ? 'Use request contact' : 'Create new client'}
+                    />
+                    {clientChoice === null && <p className="q-meta-sm" role="status">
+                      {ask.clientId ? 'Request contact' : 'New client'} · {ask.askedBy ?? 'Unnamed client'}
+                    </p>}
+                    {packageEdit && (catalogue.length > 0 || ask.packages.length > 0) && (
+                      <details className="q-new-booking-setup" open={ask.packages.length > 0}>
+                        <summary className="q-reading">Packages</summary>
+                        <div className="q-stack q-stack-sm">
+                          <EditPackageSelection catalogue={catalogue} lines={ask.packages} edit={packageEdit}
+                            onChange={setPackageEdit} disabled={working} />
+                        </div>
+                      </details>
+                    )}
+                  </>
+                )}
                 <textarea
-                  className="q-input" name="saying" rows={3} autoFocus disabled={working}
+                  className="q-input" name="saying" rows={3} autoFocus={mode === 'decline'} disabled={working}
                   placeholder="Reply to the client"
                 />
                 {mode === 'decline' && (
@@ -122,7 +172,7 @@ export function Requests({ waiting, origin, today, heading = true }: {
                 <div className="q-row q-row-sm">
                   <button
                     className={mode === 'take' ? 'q-btn q-btn-primary q-btn-sm' : 'q-btn q-btn-secondary q-btn-sm'}
-                    type="submit" disabled={working}
+                    type="submit" disabled={working || (mode === 'take' && clientChoice === undefined)}
                   >
                     {mode === 'take' ? 'Accept' : 'Decline'}
                   </button>
@@ -138,7 +188,13 @@ export function Requests({ waiting, origin, today, heading = true }: {
               <div className="q-row q-row-sm">
                 <button
                   type="button" className="q-btn q-btn-primary q-btn-sm" disabled={working}
-                  onClick={() => { setMode('take'); setAnsweringId(ask.id); }}
+                  onClick={() => {
+                    setProblem(null);
+                    setClientChoice(undefined);
+                    setPackageEdit(beginPackageEdit(ask.packageRevision, ask.packages));
+                    setMode('take');
+                    setAnsweringId(ask.id);
+                  }}
                 >
                   Accept
                 </button>

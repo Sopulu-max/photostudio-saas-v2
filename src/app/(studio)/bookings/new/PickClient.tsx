@@ -4,20 +4,25 @@ import { Check, Plus, Search, UserRound } from 'lucide-react';
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import type { ClientMatch } from '@/weave/clients/shape';
 
-export function PickClient({ client, disabled, onSelect }: {
+export function PickClient({ client, disabled, onSelect, initialQuery = '', excludeId, addLabel = 'Add new client' }: {
   client: ClientMatch | null;
   disabled: boolean;
   onSelect: (client: ClientMatch | null) => void;
+  initialQuery?: string;
+  excludeId?: string | null;
+  addLabel?: string;
 }) {
   const id = useId();
   const listId = `${id}-matches`;
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(Boolean(initialQuery));
+  const [query, setQuery] = useState(initialQuery);
   const [result, setResult] = useState<{ term: string; matches: ClientMatch[] | null }>();
   const [active, setActive] = useState(-1);
   const term = query.trim();
   const searching = open && !disabled && Boolean(term);
-  const matches = searching && result?.term === term ? result.matches : undefined;
+  const matches = searching && result?.term === term
+    ? result.matches?.filter((match) => match.id !== excludeId) ?? null
+    : undefined;
   const hasMatches = Boolean(matches?.length);
 
   useEffect(() => {
@@ -86,7 +91,7 @@ export function PickClient({ client, disabled, onSelect }: {
         <button type="button" className="q-btn q-btn-ghost q-btn-xs" disabled={disabled}
           onClick={() => select(null)}>
           <Plus size={14} aria-hidden="true" />
-          Add new client
+          {addLabel}
         </button>
       </div>
       <div className="q-picker-control">

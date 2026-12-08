@@ -7,7 +7,9 @@ import { galleryForAcceptedJob } from '@/weave/packages/accepting';
 import { questionsForPackage } from '@/weave/packages/promised';
 import { whoIsAsking } from '@/weave/studio';
 import { capturePackageAnswers } from './packageAnswers';
-import type { AnsweredRequest, PackageAnswer, Request, RequestAsAsked, StudioFront } from './shape';
+import { BOOKING_FORM_ID, type BookingFormSubmission } from './formShape';
+import { BOOKING_PACKAGE_COLUMNS, bookedPackageOf, packageEditArgs, type BookingPackageEdit, type BookingPackageRow } from './packageSelection';
+import type { AnsweredRequest, PackageAnswer, PendingRequest, RequestAsAsked, StudioFront } from './shape';
 
 /**
  * Work arriving from outside.
@@ -46,12 +48,8 @@ export async function myStudioFront(): Promise<StudioFront | null> {
  * even ask is the ceremony this system exists to remove, and it is the same
  * ruling as the gallery: the link works, the account is an upgrade.
  *
- * It creates a person in that studio — which is what a new enquiry IS, a
- * relationship that did not exist a moment ago. What it must never do is
- * attach the asker to a person the studio already keeps, on the strength of a
- * typed email. That would let anyone inherit a stranger's history by guessing
- * their address. A studio that recognises the name merges them, deliberately,
- * seeing both.
+ * Save the submitted contact on the request. The studio resolves the client
+ * when it accepts the work.
  */
 export async function requestBooking(input: {
   slug: string;
@@ -85,17 +83,10 @@ export async function requestBooking(input: {
     ? await questionsForPackage(studio.studioId, input.packageId) : [];
   const packageAnswers = capturePackageAnswers(questions, input.packageAnswers);
 
-  const { data: person, error: personError } = await db.from('people')
-    .insert({ studio_id: studio.studioId, name, email })
-    .select('id').single();
-  if (personError || !person) {
-    console.error('Could not record who is asking:', personError);
-    throw new Error('Could not send that request');
-  }
-
   const { data: booking, error } = await db.from('bookings').insert({
     studio_id: studio.studioId,
-    client_id: person.id,
+    requester_name: name,
+    requester_email: email,
     wants,
     asked_for: input.askedFor || null,
     // Unanswered, so it stays off the board until somebody takes it.
@@ -117,12 +108,12 @@ export async function requestBooking(input: {
     subject_type: 'booking',
     subject_id: booking.id,
     action: 'requested',
-    actor_id: person.id,
     payload: { wants, asked_for: input.askedFor || null },
   });
 
   revalidatePath('/');
   revalidatePath('/bookings');
+  revalidatePath('/bookings/requests');
   revalidatePath('/dashboard');
 
   return { token: booking.request_token as string };
@@ -137,13 +128,14 @@ export async function requestBooking(input: {
  */
 export async function requestAsAsked(token: string): Promise<RequestAsAsked | null> {
   const { data } = await db.from('bookings')
-    .select('wants, asked_for, requested_at, accepted_at, declined_at, declined_because, '
+    .select('wants, form_submission, asked_for, requested_at, accepted_at, declined_at, declined_because, '
       + 'answered_with, studio:studios(name, slug)')
     .eq('request_token', token).maybeSingle();
   if (!data) return null;
 
   const row = data as unknown as {
     wants: string | null; asked_for: string | null; requested_at: string | null;
+    form_submission: BookingFormSubmission | null;
     accepted_at: string | null; declined_at: string | null; declined_because: string | null;
     answered_with: string | null; studio: { name: string; slug: string } | null;
   };
@@ -152,6 +144,7 @@ export async function requestAsAsked(token: string): Promise<RequestAsAsked | nu
     studioName: row.studio?.name ?? 'The studio',
     studioSlug: row.studio?.slug ?? '',
     wants: row.wants,
+    formSubmission: row.form_submission,
     askedFor: row.asked_for,
     requestedAt: row.requested_at ?? new Date().toISOString(),
     answer: row.accepted_at ? 'taken' : row.declined_at ? 'turned away' : 'waiting',
@@ -166,34 +159,48 @@ export async function requestAsAsked(token: string): Promise<RequestAsAsked | nu
 }
 
 /** What is waiting for an answer, oldest first — somebody has been waiting longest. */
-export async function requestsWaiting(): Promise<Request[]> {
+export async function requestsWaiting(formId?: string): Promise<PendingRequest[] | null> {
   const who = await whoIsAsking();
   if (!who) return [];
 
-  const { data, error } = await db.from('bookings')
-    .select('id, wants, package_answers, asked_for, requested_at, created_at, request_token, client:people(name, email)')
+  const query = db.from('bookings')
+    .select('id, wants, package_answers, request_form_id, form_submission, asked_for, requested_at, created_at, '
+      + `request_token, client_id, requester_name, requester_email, updated_at, client:people(name, email), packages:booking_packages(${BOOKING_PACKAGE_COLUMNS})`)
     .eq('studio_id', who.studioId)
+    .eq('client.studio_id', who.studioId)
+    .eq('packages.studio_id', who.studioId)
     .not('requested_at', 'is', null)
     .is('accepted_at', null)
     .is('declined_at', null)
-    .order('requested_at', { ascending: true, nullsFirst: false });
+    .order('requested_at', { ascending: true, nullsFirst: false })
+    .order('position', { referencedTable: 'packages' });
+  if (formId) query.eq('request_form_id', formId);
+  const { data, error } = await query;
 
   if (error) {
     console.error('Failed to read what is waiting:', error);
-    return [];
+    return null;
   }
 
   return ((data ?? []) as unknown as {
     id: string; wants: string | null; package_answers: PackageAnswer[]; asked_for: string | null;
+    request_form_id: string | null; form_submission: BookingFormSubmission | null;
     requested_at: string | null; created_at: string; request_token: string | null;
+    client_id: string | null; requester_name: string | null; requester_email: string | null;
     client: { name: string; email: string | null } | null;
+    packages: BookingPackageRow[]; updated_at: string;
   }[]).map((row) => ({
     id: row.id,
+    clientId: row.client_id,
+    packages: row.packages.map(bookedPackageOf),
+    packageRevision: row.updated_at,
     wants: row.wants,
     packageAnswers: row.package_answers,
+    formId: row.request_form_id,
+    formSubmission: row.form_submission,
     askedFor: row.asked_for,
-    askedBy: row.client?.name ?? null,
-    askedByEmail: row.client?.email ?? null,
+    askedBy: row.requester_name ?? row.client?.name ?? null,
+    askedByEmail: row.requester_email ?? row.client?.email ?? null,
     requestedAt: row.requested_at ?? row.created_at,
     token: row.request_token,
   }));
@@ -205,37 +212,45 @@ export async function requestsWaiting(): Promise<Request[]> {
  * Only what arrived from outside — a booking the studio started itself was never
  * a request and would be noise in this reading.
  */
-export async function requestsAnswered(limit = 25): Promise<AnsweredRequest[]> {
+export async function requestsAnswered(limit = 25, formId?: string): Promise<AnsweredRequest[] | null> {
   const who = await whoIsAsking();
   if (!who) return [];
 
-  const { data, error } = await db.from('bookings')
-    .select('id, wants, package_answers, asked_for, requested_at, created_at, accepted_at, declined_at, '
-      + 'declined_because, request_token, client:people(name, email)')
+  const query = db.from('bookings')
+    .select('id, wants, package_answers, request_form_id, form_submission, asked_for, requested_at, created_at, accepted_at, declined_at, '
+      + 'declined_because, request_token, client_id, requester_name, requester_email, client:people(name, email)')
     .eq('studio_id', who.studioId)
+    .eq('client.studio_id', who.studioId)
     .not('requested_at', 'is', null)
     .or('accepted_at.not.is.null,declined_at.not.is.null')
     .order('requested_at', { ascending: false })
     .limit(limit);
+  if (formId) query.eq('request_form_id', formId);
+  const { data, error } = await query;
 
   if (error) {
     console.error('Failed to read what was answered:', error);
-    return [];
+    return null;
   }
 
   return ((data ?? []) as unknown as {
     id: string; wants: string | null; package_answers: PackageAnswer[]; asked_for: string | null;
+    request_form_id: string | null; form_submission: BookingFormSubmission | null;
     requested_at: string | null; created_at: string;
     accepted_at: string | null; declined_at: string | null; declined_because: string | null;
     request_token: string | null;
+    client_id: string | null; requester_name: string | null; requester_email: string | null;
     client: { name: string; email: string | null } | null;
   }[]).map((row) => ({
     id: row.id,
+    clientId: row.client_id,
     wants: row.wants,
     packageAnswers: row.package_answers,
+    formId: row.request_form_id,
+    formSubmission: row.form_submission,
     askedFor: row.asked_for,
-    askedBy: row.client?.name ?? null,
-    askedByEmail: row.client?.email ?? null,
+    askedBy: row.requester_name ?? row.client?.name ?? null,
+    askedByEmail: row.requester_email ?? row.client?.email ?? null,
     requestedAt: row.requested_at ?? row.created_at,
     token: row.request_token,
     answer: row.accepted_at ? 'taken' : 'turned away',
@@ -250,32 +265,27 @@ export async function requestsAnswered(limit = 25): Promise<AnsweredRequest[]> {
  * A dated request becomes scheduled; an undated one still needs the studio,
  * because agreeing to shoot somebody is not the same as knowing when.
  */
-export async function acceptRequest(input: { bookingId: string; saying?: string }): Promise<void> {
+export async function acceptRequest(input: {
+  bookingId: string; clientId: string | null; saying?: string; packageEdit?: BookingPackageEdit;
+}): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
+  if (input.clientId !== null && !BOOKING_FORM_ID.test(input.clientId)) {
+    throw new Error('Select an existing client or create a new client.');
+  }
 
-  const { data: booking } = await db.from('bookings')
-    .select('id, asked_for, accepted_at, declined_at, client:people(name)')
-    .eq('id', input.bookingId).eq('studio_id', who.studioId).maybeSingle();
-  if (!booking) throw new Error('That request is not in this studio');
-  if (booking.accepted_at || booking.declined_at) throw new Error('That request has already been answered');
-
-  const { error } = await db.from('bookings')
-    .update({
-      accepted_at: new Date().toISOString(),
-      turn: booking.asked_for ? 'scheduled' : 'us',
-      answered_with: input.saying?.trim() || null,
-    })
-    .eq('id', input.bookingId).eq('studio_id', who.studioId);
-  if (error) throw new Error('Could not accept that request');
-
-  /*
-   * The date the client asked for stays on the booking as `asked_for` and goes
-   * nowhere else. Accepting used to copy it into the diary as an occasion, so
-   * that taking on a shoot for the nineteenth filled the nineteenth in. There
-   * is no diary now, so what was asked for is simply what the studio has on
-   * record against the booking.
-   */
+  const args = {
+    p_studio_id: who.studioId, p_actor_id: who.personId, p_booking_id: input.bookingId,
+    p_client_id: input.clientId, p_reply: input.saying?.trim() || null,
+  };
+  const { data: clientName, error } = input.packageEdit
+    ? await db.rpc('accept_booking_request_with_packages', { ...args, ...packageEditArgs(input.packageEdit) })
+    : await db.rpc('accept_booking_request_with_client', args);
+  if (error) {
+    if (error.code === 'P0001') throw new Error(error.message);
+    console.error('Could not accept booking request:', error.code);
+    throw new Error('Could not accept the booking request.');
+  }
 
   /*
    * Taking the work on brings the work into existence. The gallery is opened
@@ -286,23 +296,21 @@ export async function acceptRequest(input: { bookingId: string; saying?: string 
     await galleryForAcceptedJob({
       studioId: who.studioId,
       bookingId: input.bookingId,
-      clientName: (booking as unknown as { client: { name: string } | null }).client?.name ?? null,
+      clientName,
       actorId: who.personId,
     });
   } catch (error) {
     console.error('Booking accepted, but initial gallery could not be created:', error);
   }
 
-  await db.from('events').insert({
-    studio_id: who.studioId, subject_type: 'booking', subject_id: input.bookingId,
-    action: 'accepted', actor_id: who.personId, payload: {},
-  });
-
   revalidatePath('/');
   revalidatePath('/bookings');
+  revalidatePath('/bookings/requests');
   revalidatePath('/dashboard');
   /* Accepting opens a gallery, so the screen that lists them is told too. */
   revalidatePath('/galleries');
+  revalidatePath('/clients');
+  if (input.clientId) revalidatePath(`/clients/${input.clientId}`);
   revalidatePath(`/bookings/${input.bookingId}`);
 }
 
@@ -318,18 +326,21 @@ export async function declineRequest(input: { bookingId: string; because?: strin
 
   const { data: booking } = await db.from('bookings')
     .select('id, accepted_at, declined_at')
+    .not('requested_at', 'is', null)
     .eq('id', input.bookingId).eq('studio_id', who.studioId).maybeSingle();
   if (!booking) throw new Error('That request is not in this studio');
   if (booking.accepted_at || booking.declined_at) throw new Error('That request has already been answered');
 
-  const { error } = await db.from('bookings')
+  const { data: declined, error } = await db.from('bookings')
     .update({
       declined_at: new Date().toISOString(),
       declined_because: input.because?.trim() || null,
       answered_with: input.saying?.trim() || null,
     })
-    .eq('id', input.bookingId).eq('studio_id', who.studioId);
+    .eq('id', input.bookingId).eq('studio_id', who.studioId)
+    .is('accepted_at', null).is('declined_at', null).select('id').maybeSingle();
   if (error) throw new Error('Could not decline that request');
+  if (!declined) throw new Error('That request has already been answered');
 
   await db.from('events').insert({
     studio_id: who.studioId, subject_type: 'booking', subject_id: input.bookingId,
@@ -339,5 +350,6 @@ export async function declineRequest(input: { bookingId: string; because?: strin
 
   revalidatePath('/');
   revalidatePath('/bookings');
+  revalidatePath('/bookings/requests');
   revalidatePath('/dashboard');
 }

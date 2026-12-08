@@ -15,6 +15,7 @@ const sources = {
     accepted: ['Bookings', 'Booking accepted', 'Booking request decision'],
     declined: ['Bookings', 'Booking declined', 'Booking request decision'],
     amended: ['Bookings', 'Booking updated', 'Booking editor'],
+    packages_changed: ['Bookings', 'Booking packages updated', 'Booking packages'],
     invoice_issued: ['Payments', 'Invoice issued', 'Booking invoice register'],
     invoice_voided: ['Payments', 'Invoice voided', 'Booking invoice register'],
     payment_recorded: ['Payments', 'Payment recorded', 'Booking receipt register'],
@@ -43,11 +44,12 @@ const sources = {
 type Subject = keyof typeof sources;
 type EventRow = {
   id: string; subject_type: Subject; subject_id: string; action: string; at: string;
-  actor: { name: string } | null; payload: { invoice?: string } | null;
+  actor: { name: string } | null; payload: { invoice?: string; form_title?: string } | null;
 };
 type Named = { id: string; name: string | null };
 type BookingRecord = {
   id: string; occasion: string | null; client: Named | null; accepted_at: string | null; declined_at: string | null;
+  requester_name: string | null;
 };
 type BookingHistory = BookingRecord & { requested_at: string | null };
 const limit = 24;
@@ -72,7 +74,7 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
       db.from('automation_sends').select('id, sent_at, person:people(name), gallery:galleries(name)')
         .eq('studio_id', studio).eq('person.studio_id', studio).eq('gallery.studio_id', studio)
         .not('sent_at', 'is', null).order('sent_at', { ascending: false }).limit(limit).throwOnError(),
-      db.from('bookings').select('id, occasion, accepted_at, declined_at, requested_at, client:people(id, name)')
+      db.from('bookings').select('id, occasion, accepted_at, declined_at, requested_at, requester_name, client:people(id, name)')
         .eq('studio_id', studio).eq('client.studio_id', studio)
         .order('created_at', { ascending: false }).order('id').limit(limit).throwOnError(),
       db.from('galleries').select('id, name, created_at, shared_at, booking_id, booking:bookings(occasion)')
@@ -89,7 +91,7 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
     const invoiceIds = [...new Set(rows.flatMap(({ payload }) => typeof payload?.invoice === 'string' ? [payload.invoice] : []))];
 
     const [bookings, galleries, orders, people, invoices] = await Promise.all([
-      bookingIds.length ? db.from('bookings').select('id, occasion, accepted_at, declined_at, client:people(id, name)')
+      bookingIds.length ? db.from('bookings').select('id, occasion, accepted_at, declined_at, requester_name, client:people(id, name)')
         .eq('studio_id', studio).eq('client.studio_id', studio).in('id', bookingIds).throwOnError() : null,
       galleryIds.length ? db.from('galleries').select('id, name, booking_id, booking:bookings(occasion)')
         .eq('booking.studio_id', studio)
@@ -118,7 +120,9 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
       const [area, action, source] = definitions[row.action];
       const invoice = invoiceById.get(row.payload?.invoice);
       const booking = bookingRecords.get(subjectId);
-      const bookingName = booking && ([booking.client?.name, booking.occasion].filter(Boolean).join(' · ') || 'Booking');
+      const requestName = row.action === 'requested' ? booking?.requester_name : null;
+      const bookingName = booking && ([requestName ?? booking.client?.name ?? booking.requester_name, booking.occasion]
+        .filter(Boolean).join(' · ') || 'Booking');
       const pending = booking && !booking.accepted_at && !booking.declined_at;
       const gallery = galleryRecords.get(subjectId);
       const order = orderRecords.get(subjectId);
@@ -128,7 +132,7 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
           subject: `Invoice ${invoice.number}${bookingName ? ` · ${bookingName}` : ''}`,
           href: `/payments/${invoice.number}`, related: { label: 'Booking', href: `/bookings/${subjectId}` },
         } : {
-          subject: bookingName, href: pending ? `/bookings#request-${subjectId}` : `/bookings/${subjectId}${area === 'Payments' ? '#booking-payments' : ''}`,
+          subject: bookingName, href: pending ? `/bookings/requests#request-${subjectId}` : `/bookings/${subjectId}${area === 'Payments' ? '#booking-payments' : ''}`,
           related: booking?.client && { label: booking.client.name ?? 'Client', href: `/clients/${booking.client.id}` },
         },
         gallery: {
@@ -143,7 +147,9 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
       };
       const { subject, href, related } = destinations[row.subject_type];
       if (!subject) return [];
-      return [{ id: row.id, area, action, subject, actor: row.actor?.name ?? null, source, at: row.at, href, related: related ?? undefined }];
+      const formSource = row.subject_type === 'booking' && row.action === 'requested' && typeof row.payload?.form_title === 'string'
+        ? `Booking form · ${row.payload.form_title}` : source;
+      return [{ id: row.id, area, action, subject, actor: row.actor?.name ?? requestName ?? null, source: formSource, at: row.at, href, related: related ?? undefined }];
     });
 
     // Older and imported records can have a real timestamp without a log entry.
@@ -155,9 +161,9 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
         || (action === 'accepted' && logged.has(`booking:${booking.id}:started`))) continue;
       activity.push({
         id: `booking-${booking.id}`, area: 'Bookings', action: sources.booking[action][1],
-        subject: [booking.client?.name, booking.occasion].filter(Boolean).join(' · ') || 'Booking',
+        subject: [booking.client?.name ?? booking.requester_name, booking.occasion].filter(Boolean).join(' · ') || 'Booking',
         actor: null, source: 'Booking record timestamp', at,
-        href: action === 'requested' ? `/bookings#request-${booking.id}` : `/bookings/${booking.id}`,
+        href: action === 'requested' ? `/bookings/requests#request-${booking.id}` : `/bookings/${booking.id}`,
         related: booking.client ? { label: booking.client.name ?? 'Client', href: `/clients/${booking.client.id}` } : undefined,
       });
     }
