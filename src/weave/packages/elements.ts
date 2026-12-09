@@ -109,9 +109,12 @@ export type Promise_ = {
   /** What the client receives, by the studio's catalogue. */
   things: Promised[];
   /**
-   * The photo delivery target, summed from promised picture elements.
+   * The photo delivery target: native picture slots plus legacy deliverables
+   * that still fill a gallery.
    */
   pictures: number;
+  /** Native picture slots, shown separately from named legacy deliverables. */
+  pictureSlots: number;
   /** Films, which play rather than tile, so they are counted apart. */
   films: number;
   /** Conditions of the day, by the studio's own name for them. */
@@ -144,14 +147,15 @@ export function promisesOf(
 
   /* The same deliverable dropped in twice is one promise of the sum. */
   const things = new Map<string, Promised>();
-  let pictures = 0;
+  let legacyPictures = 0;
+  let pictureSlots = 0;
   let films = 0;
 
   for (const e of promised) {
     const n = e.count ?? 0;
     if (n <= 0) continue;
 
-    if (e.type === 'picture') { pictures += n; continue; }
+    if (e.type === 'picture') { pictureSlots += n; continue; }
     if (e.type === 'video') { films += n; continue; }
 
     if (e.type !== 'deliverable' || !e.deliverableId) continue;
@@ -164,6 +168,10 @@ export function promisesOf(
     const found = things.get(key);
     if (found) found.count += n;
     else things.set(key, { elementId: e.id, deliverableId: d.id, name: d.name, count: n, filmConfiguration, size });
+
+    if (d.kind === 'digital' && ['edited-image', 'retouched-portrait'].includes(d.libraryKey ?? '')) {
+      legacyPictures += n;
+    }
   }
 
   /*
@@ -183,7 +191,8 @@ export function promisesOf(
 
   return {
     things: [...things.values()],
-    pictures,
+    pictures: legacyPictures + pictureSlots,
+    pictureSlots,
     films,
     conditions: [...byName.values()].filter((c) => c.count > 0),
   };
@@ -199,7 +208,7 @@ export function promisesOf(
 export function sayPromises(p: Promise_): string {
   const bits: string[] = [];
   /* The images first: it is what most people are buying. */
-  if (p.pictures > 0) bits.push(`${p.pictures} ${p.pictures === 1 ? 'image' : 'images'}`);
+  if (p.pictureSlots > 0) bits.push(`${p.pictureSlots} ${p.pictureSlots === 1 ? 'image' : 'images'}`);
   if (p.films > 0) bits.push(`${p.films} ${p.films === 1 ? 'film' : 'films'}`);
   for (const t of p.things) {
     const configuration = t.filmConfiguration;
