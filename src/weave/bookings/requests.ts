@@ -54,7 +54,7 @@ export async function myStudioFront(): Promise<StudioFront | null> {
 export async function requestBooking(input: {
   slug: string;
   name: string;
-  email: string;
+  email?: string | null;
   wants: string;
   askedFor?: string | null;
   /** What they are asking for, if the studio publishes packages. */
@@ -65,11 +65,13 @@ export async function requestBooking(input: {
   if (!studio) throw new Error('That studio is not here');
 
   const name = input.name.trim();
-  const email = input.email.trim().toLowerCase();
+  const email = input.email?.trim().toLowerCase() || null;
   const wants = input.wants.trim();
 
   if (!name) throw new Error('Tell them who you are');
-  if (!email.includes('@')) throw new Error('An email address, so they can answer you');
+  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+    throw new Error('Enter a valid email address.');
+  }
   if (!wants) throw new Error('Say what you are asking for');
   if (wants.length > 2_000) throw new Error('Keep it under 2,000 characters');
   if (input.packageId) {

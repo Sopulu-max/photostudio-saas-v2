@@ -9,6 +9,7 @@ import {
   assertVisitorCanUseGalleryFile, visitorCanAccessGallery, visitorPersonForGallery, type GalleryVisitorGate,
 } from '@/weave/galleries/actions';
 import type { BasketLine, Order, PriceList, ProductKind, ShownAs, Size } from './shape';
+import { storeAcceptsFile } from './shape';
 
 /** Both measurements or neither — the table enforces it, this honours it. */
 function asSize(w: number | null, h: number | null): Size | null {
@@ -45,7 +46,7 @@ function shapePriceList(list: PriceListRow, studioId: string): PriceList {
         id: product.id, name: details.name, kind: details.kind, price: product.price,
         currency: product.currency, position: product.position,
         deliverableId: linked ? product.deliverable_id : null,
-        shownAs: details.shown_as ?? 'print',
+        shownAs: details.shown_as,
         size: asSize(details.width_mm, details.height_mm),
         variants: product.variants.sort((a, b) => a.position - b.position).map((variant) => ({
           id: variant.id, name: variant.name, priceDelta: variant.price_delta, position: variant.position,
@@ -67,6 +68,7 @@ export async function priceLists(): Promise<PriceList[]> {
     .select(PRICE_LIST_SELECT)
     .eq('studio_id', who.studioId)
     .eq('products.studio_id', who.studioId)
+    .eq('products.variants.studio_id', who.studioId)
     .order('created_at', { ascending: true });
 
   if (error) {
@@ -143,21 +145,26 @@ export async function removeProduct(input: { productId: string }): Promise<void>
 
 /** Add a sellable expression of one product, with a delta from its base price. */
 export async function addProductVariant(input: {
-  productId: string; name: string; priceDelta: number;
+  productId: string; name: string; priceDelta: number; size?: Size | null;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
   const name = input.name.trim();
   if (!name) throw new Error('A variant needs a name');
-  if (!Number.isFinite(input.priceDelta)) throw new Error('That price change is not a price');
+  if (!Number.isSafeInteger(input.priceDelta)) throw new Error('Enter a valid price adjustment');
+  if (input.size && [input.size.widthMm, input.size.heightMm].some((value) => !Number.isInteger(value) || value < 10 || value > 10000)) {
+    throw new Error('Enter both dimensions in whole millimetres from 10 to 10,000');
+  }
   const [{ data: product }, { count }] = await Promise.all([
-    db.from('products').select('id').eq('id', input.productId).eq('studio_id', who.studioId).maybeSingle(),
-    db.from('product_variants').select('id', { count: 'exact', head: true }).eq('product_id', input.productId),
+    db.from('products').select('id, price').eq('id', input.productId).eq('studio_id', who.studioId).maybeSingle(),
+    db.from('product_variants').select('id', { count: 'exact', head: true }).eq('product_id', input.productId).eq('studio_id', who.studioId),
   ]);
   if (!product) throw new Error('That product is not in this studio');
+  if (product.price + input.priceDelta < 0) throw new Error('The option price must be zero or greater');
   const { error } = await db.from('product_variants').insert({
     studio_id: who.studioId, product_id: input.productId, name,
-    price_delta: Math.round(input.priceDelta), position: count ?? 0,
+    price_delta: input.priceDelta, position: count ?? 0,
+    width_mm: input.size?.widthMm ?? null, height_mm: input.size?.heightMm ?? null,
   });
   if (error) throw new Error('Could not add that variant');
   revalidatePath('/store');
@@ -176,6 +183,11 @@ export async function sellFrom(input: {
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
+  if (input.priceListId) {
+    const { data: list } = await db.from('price_lists').select('id').eq('studio_id', who.studioId)
+      .eq('id', input.priceListId).maybeSingle();
+    if (!list) throw new Error('Choose a price list from this studio');
+  }
 
   const { error } = await db
     .from('galleries')
@@ -207,6 +219,7 @@ export async function whatIsForSale(token: string): Promise<PriceList | null> {
     .eq('id', gallery.price_list_id)
     .eq('studio_id', gallery.studio_id)
     .eq('products.studio_id', gallery.studio_id)
+    .eq('products.variants.studio_id', gallery.studio_id)
     .maybeSingle();
 
   if (error || !data) return null;
@@ -230,7 +243,7 @@ export async function placeOrder(input: {
   code?: string;
   lines: BasketLine[];
 }): Promise<{ id: string }> {
-  if (input.lines.length === 0) throw new Error('There is nothing in the basket');
+  if (input.lines.length === 0) throw new Error('No items in the order');
 
   const { data: gallery } = await db
     .from('galleries')
@@ -242,32 +255,40 @@ export async function placeOrder(input: {
     throw new Error('That gallery is not available');
   }
   if (!gallery.price_list_id) throw new Error('Nothing is for sale in this gallery');
-  await Promise.all([...new Set(input.lines.flatMap((line) => line.fileId ? [line.fileId] : []))]
-    .map((fileId) => assertVisitorCanUseGalleryFile(gallery as GalleryVisitorGate, fileId)));
+  const fileIds = [...new Set(input.lines.flatMap((line) => line.fileId ? [line.fileId] : []))];
+  await Promise.all(fileIds.map((fileId) => assertVisitorCanUseGalleryFile(gallery as GalleryVisitorGate, fileId)));
 
   const email = input.email.trim().toLowerCase();
   if (!email.includes('@')) throw new Error('An email is needed to send the order');
 
   // Only products from THIS gallery's list, priced as that list prices them.
   // Taking a price from the request would let anybody buy at any figure.
-  const { data: products } = await db
-    .from('products')
-    .select('id, name, kind, price, currency, deliverable:deliverables(studio_id, name, kind), variants:product_variants(id, name, price_delta)')
-    .eq('studio_id', gallery.studio_id)
-    .eq('price_list_id', gallery.price_list_id);
+  const [{ data: products }, { data: files }] = await Promise.all([
+    db.from('products')
+      .select('id, name, kind, price, currency, deliverable:deliverables(studio_id, name, kind), variants:product_variants(id, name, price_delta)')
+      .eq('studio_id', gallery.studio_id).eq('price_list_id', gallery.price_list_id)
+      .eq('variants.studio_id', gallery.studio_id),
+    fileIds.length ? db.from('files').select('id, mime_type').eq('studio_id', gallery.studio_id).in('id', fileIds) : { data: [] },
+  ]);
 
   const byId = new Map((products ?? []).map((p) => [p.id, p]));
+  const fileById = new Map((files ?? []).map((file) => [file.id, file]));
   const lines = input.lines.flatMap((line) => {
     const product = byId.get(line.productId);
-    if (!product || line.quantity <= 0) return [];
+    if (!product || !Number.isSafeInteger(line.quantity) || line.quantity <= 0 || line.quantity > 2_147_483_647) return [];
     const variants = (product.variants ?? []) as { id: string; name: string; price_delta: number }[];
     const variant = line.variantId ? variants.find((candidate) => candidate.id === line.variantId) ?? null : null;
     if ((line.variantId && !variant) || product.price + (variant?.price_delta ?? 0) < 0) return [];
     const identity = linkedProduct<ProductIdentity>(product as unknown as Linked<ProductIdentity>, gallery.studio_id) ?? product;
+    const file = line.fileId ? fileById.get(line.fileId) : null;
+    if (!file || !storeAcceptsFile(identity.kind, file.mime_type)) return [];
     return [{ line, product, variant, identity }];
   });
 
-  if (lines.length === 0) throw new Error('Nothing in that basket is for sale here');
+  if (lines.length !== input.lines.length) throw new Error('One or more order items are no longer available');
+  if (lines.some(({ product }) => product.currency !== lines[0].product.currency)) {
+    throw new Error('Place a separate order for products in a different currency');
+  }
 
   const personId = await visitorPersonForGallery(
     gallery as GalleryVisitorGate & { studio_id: string }, email, input.name,
@@ -353,7 +374,7 @@ export async function placeOrder(input: {
   if (itemsError) {
     // The order without its lines is worse than no order: it would show as an
     // empty sale somebody has to guess at. Take it back out.
-    await db.from('orders').delete().eq('id', order.id);
+    await db.from('orders').delete().eq('id', order.id).eq('studio_id', gallery.studio_id);
     console.error('Failed to record the order lines:', itemsError);
     throw new Error('Could not take that order');
   }
@@ -366,7 +387,7 @@ export async function placeOrder(input: {
       .eq('studio_id', gallery.studio_id).eq('code', discountCode).maybeSingle();
     if (current) {
       await db.from('discounts')
-        .update({ times_used: current.times_used + 1 }).eq('id', current.id);
+        .update({ times_used: current.times_used + 1 }).eq('id', current.id).eq('studio_id', gallery.studio_id);
     }
   }
 
@@ -380,6 +401,8 @@ export async function placeOrder(input: {
   });
 
   revalidatePath(`/g/${input.token}`);
+  revalidatePath('/orders');
+  revalidatePath('/dashboard');
   if (gallery.booking_id) revalidatePath(`/bookings/${gallery.booking_id}`);
   return { id: order.id };
 }

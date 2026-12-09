@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import {
   addGallerySection, allowDownload, fillGallery, moveGalleryFile,
   inviteGalleryParticipant, requestGallerySelection, revokeGalleryParticipant, saveGalleryAsTemplate,
@@ -158,6 +159,7 @@ export function GalleryControls({
           {lists.map((list) => <option key={list.id} value={list.id}>{list.name}</option>)}
         </select>
       </label>
+      <Link className="q-btn q-btn-ghost q-btn-xs q-self-start" href="/store">Manage print store</Link>
       </>)}
 
       {!panel && (<>

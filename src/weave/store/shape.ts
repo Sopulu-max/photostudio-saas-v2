@@ -52,7 +52,7 @@ export type Product = {
   price: number;
   currency: string;
   position: number;
-  shownAs: ShownAs;
+  shownAs: ShownAs | null;
   size: Size | null;
   variants: ProductVariant[];
 };
@@ -92,6 +92,19 @@ export type PriceList = {
 export type BasketLine = {
   productId: string; variantId: string | null; fileId: string | null; quantity: number;
 };
+
+export function salePrice(product: Product, variant: ProductVariant | null): number {
+  return product.price + (variant?.priceDelta ?? 0);
+}
+
+export function storeAcceptsFile(kind: ProductKind, mime: string | null): boolean {
+  return Boolean(mime?.startsWith('image/') || (kind === 'digital' && mime?.startsWith('video/')));
+}
+
+export function saleOptions(product: Product): (ProductVariant | null)[] {
+  const options = product.variants.length ? product.variants : [null];
+  return options.filter((variant) => salePrice(product, variant) >= 0);
+}
 
 export type OrderLine = {
   id: string;

@@ -1,6 +1,6 @@
 import {
   LayoutGrid, ShoppingBag, Tag, Send, Images, Wallet,
-  CalendarPlus, CalendarDays, Users, Contact, Package as PackageIcon,
+  CalendarPlus, CalendarDays, Users, Contact, Frame, Package as PackageIcon,
 } from 'lucide-react';
 
 /**
@@ -30,12 +30,6 @@ export type App = {
   Icon: typeof LayoutGrid;
 };
 
-/*
- * The sidebar. NOT every screen in the studio — `/store` prices what is sold
- * and is reached from Deliverables, because a second top-level entry called
- * "Products" sitting beside "Deliverables" asked a studio to know the
- * difference between two words for the same objects.
- */
 export const APPS: App[] = [
   {
     key: 'dashboard', href: '/dashboard', label: 'Dashboard', Icon: LayoutGrid,
@@ -72,6 +66,10 @@ export const APPS: App[] = [
   {
     key: 'galleries', href: '/galleries', label: 'Galleries', Icon: Images,
     what: 'Finished work, handed over',
+  },
+  {
+    key: 'store', href: '/store', label: 'Print Store', Icon: Frame,
+    what: 'Gallery products, price lists, and room previews',
   },
   {
     key: 'orders', href: '/orders', label: 'Orders', Icon: ShoppingBag,

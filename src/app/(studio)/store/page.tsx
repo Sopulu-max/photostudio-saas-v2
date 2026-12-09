@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import Link from 'next/link';
 import { whoIsAsking } from '@/weave/studio';
 import { priceLists } from '@/weave/store/actions';
 import { readDeliverables } from '@/weave/deliverables/queries';
@@ -37,9 +38,10 @@ export default async function StorePage() {
     <div className="q-page q-page-narrow">
       <header className="q-page-header">
         <div>
-          <h1 className="q-page-title">Products</h1>
+          <h1 className="q-page-title">Print Store</h1>
           <p className="q-page-subtitle">{said}</p>
         </div>
+        <Link href="/orders" className="q-btn q-btn-secondary q-btn-sm">View orders</Link>
       </header>
 
       <div className="q-stack q-stack-lg">

@@ -169,7 +169,7 @@ export async function publicBookingFormPage(token: string) {
 }
 
 export async function submitBookingForm(input: {
-  token: string; revisedAt: string; name: string; email: string; details: string; preferredDate: string;
+  token: string; revisedAt: string; name: string; email: string | null; details: string; preferredDate: string;
   answers: Record<string, string>; packages?: PackageQuantity[];
 }): Promise<{ token: string }> {
   const current = await publicBookingForm(input.token);

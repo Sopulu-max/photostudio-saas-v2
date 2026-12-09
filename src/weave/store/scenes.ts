@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
+import { visitorCanAccessGallery } from '@/weave/galleries/actions';
 import type { RoomScene } from './shape';
 
 /**
@@ -75,8 +76,8 @@ export async function roomScenes(): Promise<RoomScene[]> {
  */
 export async function scenesForGallery(token: string): Promise<RoomScene[]> {
   const { data: gallery } = await db.from('galleries')
-    .select('studio_id, shared_at').eq('token', token).maybeSingle();
-  if (!gallery?.shared_at) return [];
+    .select('id, token, studio_id, shared_at, expires_on, access_mode, access_code_hash').eq('token', token).maybeSingle();
+  if (!gallery || !await visitorCanAccessGallery(gallery)) return [];
 
   const { data } = await db.from('room_scenes')
     .select('id, name, storage_path, wall_mm, hang_x, hang_y, position')

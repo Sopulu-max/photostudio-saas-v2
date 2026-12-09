@@ -63,6 +63,7 @@ export function PriceLists({ lists, catalogue }: { lists: PriceList[]; catalogue
                   {p.variants.map((variant) => (
                     <div className="q-ware-head q-ware-option" key={variant.id}>
                       <span className="q-ware-name">{variant.name}</span>
+                      {variant.size && <span className="q-ware-kind">{saySize(variant.size)}</span>}
                       <span className="q-ware-rule" aria-hidden="true" />
                       <span className="q-num q-ware-price">
                         {money(p.price + variant.priceDelta, p.currency)}
@@ -80,32 +81,46 @@ export function PriceLists({ lists, catalogue }: { lists: PriceList[]; catalogue
                   <Reveal says="Add option">
                     {(done) => (
                       <form
-                        className="q-row q-row-sm"
+                        className="q-stack q-stack-xs"
                         onSubmit={(event) => {
                           event.preventDefault();
                           const form = new FormData(event.currentTarget);
                           const name = String(form.get('name') ?? '').trim();
                           const delta = Number(form.get('delta'));
+                          const widthMm = Number(form.get('widthMm'));
+                          const heightMm = Number(form.get('heightMm'));
                           if (!name) { setProblem('Enter an option name.'); return; }
                           if (!Number.isFinite(delta) || p.price + Math.round(delta * 100) < 0) {
                             setProblem('That option would make the price invalid.'); return;
                           }
+                          if (Boolean(widthMm) !== Boolean(heightMm)) { setProblem('Enter both dimensions.'); return; }
                           run(async () => {
                             await addProductVariant({
                               productId: p.id, name, priceDelta: Math.round(delta * 100),
+                              size: widthMm && heightMm ? { widthMm, heightMm } : null,
                             });
                             done();
                           });
                         }}
                       >
-                        <input
-                          className="q-input q-input-sm" name="name" autoFocus
-                          placeholder="Option, e.g. 12 × 18" disabled={working}
-                        />
-                        <input
-                          className="q-input q-input-sm" name="delta" type="number" step="0.01"
-                          defaultValue="0" placeholder="Price change" disabled={working}
-                        />
+                        <div className="q-product-fields">
+                          <label className="q-stack q-stack-xs"><span className="q-label">Option name</span>
+                            <input className="q-input q-input-sm" name="name" autoFocus required disabled={working} />
+                          </label>
+                          <label className="q-stack q-stack-xs"><span className="q-label">Price adjustment ({p.currency})</span>
+                            <input className="q-input q-input-sm" name="delta" type="number" step="0.01" defaultValue="0" disabled={working} />
+                          </label>
+                          {p.kind === 'physical' && (
+                            <>
+                              <label className="q-stack q-stack-xs"><span className="q-label">Width (mm)</span>
+                                <input className="q-input q-input-sm" name="widthMm" type="number" min="10" max="10000" disabled={working} />
+                              </label>
+                              <label className="q-stack q-stack-xs"><span className="q-label">Height (mm)</span>
+                                <input className="q-input q-input-sm" name="heightMm" type="number" min="10" max="10000" disabled={working} />
+                              </label>
+                            </>
+                          )}
+                        </div>
                         <button className="q-btn q-btn-ghost q-btn-xs" type="submit" disabled={working}>
                           Add
                         </button>

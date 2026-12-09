@@ -121,7 +121,7 @@ export function Lightbox({
               type="button" className="q-btn q-btn-secondary q-btn-sm"
               onClick={() => onBuy(file.id)}
             >
-              Order a print
+              Shop this photo
             </button>
           )}
           {canDownload && (

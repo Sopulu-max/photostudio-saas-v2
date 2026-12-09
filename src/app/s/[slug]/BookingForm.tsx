@@ -91,9 +91,8 @@ export function BookingForm({ slug, studioName, fixedPackageId, preview = false,
       </label>
 
       <label className="q-auth-field">
-        <span className="q-label">Email</span>
-        <input className="q-input" name="email" type="email" required autoComplete="email" />
-        <span className="q-auth-hint">Used to send you a response.</span>
+        <span className="q-label">Email <span className="q-bookform-optional">Optional</span></span>
+        <input className="q-input" name="email" type="email" autoComplete="email" />
       </label>
 
       {/*

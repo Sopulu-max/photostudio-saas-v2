@@ -29,19 +29,21 @@ type Choice = {
 };
 
 export function RoomView({
-  photoUrl, scenes, products, currency, onAdd, working, buyable = true,
+  photoUrl, scenes, products, currency, onAdd, working, buyable = true, previewOnly = false,
 }: {
   photoUrl: string | null;
   scenes: RoomScene[];
   products: Product[];
   currency: string;
-  onAdd: (productId: string, variantId: string | null) => void;
+  onAdd?: (productId: string, variantId: string | null) => void;
   working?: boolean;
   /** Off where the studio is looking at its own shop rather than shopping. */
   buyable?: boolean;
+  previewOnly?: boolean;
 }) {
   const choices: Choice[] = [];
   for (const product of products) {
+    if (!product.shownAs || product.kind !== 'physical') continue;
     const options: (ProductVariant | null)[] = product.variants.length ? product.variants : [null];
     for (const variant of options) {
       const size = sizeOf(product, variant);
@@ -121,7 +123,7 @@ export function RoomView({
         * and the range is the thing being decided — pressing along it makes
         * the print grow on the wall, which a select never shows you.
         */}
-      <div className="q-room-sizes">
+      {!previewOnly && <><div className="q-room-sizes">
         {choices.map((c) => (
           <button
             type="button" key={c.key}
@@ -143,7 +145,7 @@ export function RoomView({
         </span>
         <span className="q-row q-row-sm">
           <strong className="q-num">{money(chosen.price, currency)}</strong>
-          {buyable && (
+          {buyable && onAdd && (
             <button
               type="button" className="q-btn q-btn-primary q-btn-sm" disabled={working}
               onClick={() => onAdd(chosen.product.id, chosen.variant?.id ?? null)}
@@ -152,7 +154,7 @@ export function RoomView({
             </button>
           )}
         </span>
-      </div>
+      </div></>}
     </div>
   );
 }

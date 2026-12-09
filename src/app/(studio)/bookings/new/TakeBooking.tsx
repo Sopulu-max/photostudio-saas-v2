@@ -115,15 +115,6 @@ export function TakeBooking({
       setProblem('A booking needs somebody it is for.');
       return;
     }
-    /*
-     * Said here as well as on the server, so the studio hears it in the same
-     * breath as the press rather than after a round trip. The server is still
-     * the gate; this is only the faster answer.
-     */
-    if (!clientEmail.trim()) {
-      setProblem('A client needs an email address.');
-      return;
-    }
     if (!clientPhone.trim()) {
       setProblem('A client needs a phone number.');
       return;
@@ -203,9 +194,9 @@ export function TakeBooking({
               </label>
             )}
             <label className="q-auth-field">
-              <span className="q-label">Email</span>
+              <span className="q-label">Email <span className="q-bookform-optional">Optional</span></span>
               <input
-                className="q-input" type="email" value={clientEmail} required disabled={working}
+                className="q-input" type="email" value={clientEmail} disabled={working}
                 readOnly={Boolean(existingClient?.email)}
                 onChange={(e) => { setClientEmail(e.target.value); setProblem(null); }}
               />

@@ -1,17 +1,14 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore, useTransition } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   collectionsForVisitor, commentOnGalleryFile, createVisitorCollection, favourite, picksOf,
   prepareGalleryDownload, recordGalleryView, submitGallerySelection, toggleCollectionFile,
 } from '@/weave/galleries/actions';
-import { placeOrder } from '@/weave/store/actions';
 import { GALLERY_COVER_COUNTS, type ClientGalleryCollection, type PublicGallery } from '@/weave/galleries/shape';
-import type { RoomScene } from '@/weave/store/shape';
-import {
-  money, orderTotal, type BasketLine, type PriceList,
-} from '@/weave/store/shape';
-import { RoomView } from '@/components/RoomView';
+import { storeAcceptsFile, type ProductKind } from '@/weave/store/shape';
 import { Lightbox } from './Lightbox';
 import { ClientHub } from './ClientHub';
 import { AlbumProofs } from './AlbumProofs';
@@ -38,12 +35,14 @@ function noRememberedEmail() { return ''; }
  * want made.
  */
 export function Viewer({
-  gallery, forSale, scenes,
+  gallery, storeKinds,
 }: {
   gallery: PublicGallery;
-  forSale: PriceList | null;
-  scenes: RoomScene[];
+  storeKinds: ProductKind[];
 }) {
+  const router = useRouter();
+  const storePath = `/g/${gallery.token}/store`;
+  const hasStore = storeKinds.length > 0;
   const [email, setEmail] = useState('');
   const rememberedEmail = useSyncExternalStore(
     subscribeToRememberedEmail, readRememberedEmail, noRememberedEmail,
@@ -51,16 +50,10 @@ export function Viewer({
   const visitorEmail = email || rememberedEmail;
   const [typed, setTyped] = useState('');
   const [picks, setPicks] = useState<Set<string>>(new Set());
-  const [mode, setMode] = useState<'keep' | 'collect' | 'buy'>('keep');
+  const [mode, setMode] = useState<'keep' | 'collect'>('keep');
   const [collections, setCollections] = useState<ClientGalleryCollection[]>([]);
   const [collectionName, setCollectionName] = useState('');
   const [collectingId, setCollectingId] = useState('');
-  const [buying, setBuying] = useState<string | null>(null);
-  const [basket, setBasket] = useState<BasketLine[]>([]);
-  const [name, setName] = useState('');
-  const [shipTo, setShipTo] = useState('');
-  const [note, setNote] = useState('');
-  const [placed, setPlaced] = useState(false);
   const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const [slideshow, setSlideshow] = useState(false);
@@ -229,55 +222,6 @@ export function Viewer({
     ? gallery.sections.flatMap((section) => section.files)
     : gallery.files;
 
-  const products = forSale?.products ?? [];
-  const productById = new Map(products.map((p) => [p.id, p]));
-  const basketLines = basket
-    .map((line) => {
-      const product = productById.get(line.productId);
-      const variant = line.variantId ? product?.variants.find((item) => item.id === line.variantId) ?? null : null;
-      return { line, product, variant };
-    })
-    .filter((item): item is { line: BasketLine; product: NonNullable<typeof item.product>; variant: typeof item.variant } =>
-      !!item.product && (!item.line.variantId || !!item.variant));
-  const total = orderTotal(basketLines.map((x) => ({
-    unitPrice: x.product.price + (x.variant?.priceDelta ?? 0), quantity: x.line.quantity,
-  })));
-  const currency = products[0]?.currency ?? 'NGN';
-
-  const addToBasket = (productId: string, variantId: string | null, fileId: string | null) => {
-    setBasket((had) => {
-      const at = had.findIndex((line) => line.productId === productId && line.variantId === variantId && line.fileId === fileId);
-      if (at === -1) return [...had, { productId, variantId, fileId, quantity: 1 }];
-      const next = [...had];
-      next[at] = { ...next[at], quantity: next[at].quantity + 1 };
-      return next;
-    });
-    setBuying(null);
-  };
-
-  const order = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!visitorEmail) { setProblem('An email is needed to send the order.'); return; }
-    setProblem(null);
-    start(async () => {
-      try {
-        await placeOrder({
-          token: gallery.token, email: visitorEmail, name, shipTo, note, lines: basket,
-        });
-        setBasket([]);
-        setShipTo('');
-        setNote('');
-        setPlaced(true);
-      } catch (err) {
-        setProblem(err instanceof Error ? err.message : 'That order did not go through');
-      }
-    });
-  };
-
-  const fileName = (id: string | null) =>
-    gallery.files.find((f) => f.id === id)?.name ?? null;
-  const fileUrl = (id: string | null) =>
-    gallery.files.find((f) => f.id === id)?.url ?? null;
   const cover = gallery.coverFileId
     ? gallery.files.find((file) => file.id === gallery.coverFileId && (file.mimeType ?? '').startsWith('image/')) ?? null
     : null;
@@ -320,12 +264,12 @@ export function Viewer({
           </form>
         )}
 
-        {gallery.files.length > 0 && (forSale || visitorEmail) && (
+        {gallery.files.length > 0 && (hasStore || visitorEmail) && (
           <div className="q-gal-modes">
             <button
               type="button"
               className={mode === 'keep' ? 'q-btn q-btn-secondary q-btn-sm' : 'q-btn q-btn-ghost q-btn-sm'}
-              onClick={() => { setMode('keep'); setBuying(null); }}
+              onClick={() => setMode('keep')}
             >
               Keep the ones you like
             </button>
@@ -333,18 +277,12 @@ export function Viewer({
               <button
                 type="button"
                 className={mode === 'collect' ? 'q-btn q-btn-secondary q-btn-sm' : 'q-btn q-btn-ghost q-btn-sm'}
-                onClick={() => { setMode('collect'); setBuying(null); }}
+                onClick={() => setMode('collect')}
               >
                 Add to a collection
               </button>
             )}
-            {forSale && <button
-              type="button"
-              className={mode === 'buy' ? 'q-btn q-btn-secondary q-btn-sm' : 'q-btn q-btn-ghost q-btn-sm'}
-              onClick={() => setMode('buy')}
-            >
-              Order prints
-            </button>}
+            {hasStore && <Link className="q-btn q-btn-primary q-btn-sm" href={storePath}>Print Store</Link>}
             {/*
               * The slideshow belongs in this row, not in a second one below
               * it. Two rows of the same buttons with a band of nothing between
@@ -362,7 +300,7 @@ export function Viewer({
         )}
 
         {/* Before anyone has said who they are there is still a slideshow. */}
-        {gallery.files.length > 0 && !slideshow && !(forSale || visitorEmail) && (
+        {gallery.files.length > 0 && !slideshow && !(hasStore || visitorEmail) && (
           <div className="q-gal-modes">
             <button type="button" className="q-btn q-btn-ghost q-btn-sm" onClick={() => {
               setSlideIndex(0);
@@ -488,11 +426,10 @@ export function Viewer({
                     className={(kept && mode === 'keep') || (collected && mode === 'collect')
                       ? 'q-gal-keep q-gal-keep-on' : 'q-gal-keep'}
                     disabled={mode === 'keep' ? (!visitorEmail || working)
-                      : mode === 'collect' ? (!visitorEmail || !activeCollection || !!activeCollection.submittedAt || working)
-                        : false}
-                    onClick={() => (mode === 'keep' ? toggle(f.id) : mode === 'collect' ? toggleCollected(f.id) : setBuying(f.id))}
+                      : (!visitorEmail || !activeCollection || !!activeCollection.submittedAt || working)}
+                    onClick={() => mode === 'keep' ? toggle(f.id) : toggleCollected(f.id)}
                   >
-                    {mode === 'buy' ? 'Order' : mode === 'collect' ? (collected ? 'Added' : 'Add') : (kept ? 'Kept' : 'Keep')}
+                    {mode === 'collect' ? (collected ? 'Added' : 'Add') : (kept ? 'Kept' : 'Keep')}
                   </button>
                 </div>
               );
@@ -503,132 +440,19 @@ export function Viewer({
           </div>
         )}
 
-        {buying && forSale && (
-          <section className="q-card q-stack q-stack-sm">
-            <div className="q-row q-row-between">
-              <h2 className="q-section-title">{fileName(buying)}</h2>
-              <button type="button" className="q-btn q-btn-ghost q-btn-xs" onClick={() => setBuying(null)}>
-                Close
-              </button>
-            </div>
-            {/*
-              * Everything with a size goes on one wall, together, because the
-              * question is how big and that is answered by comparison. What
-              * has no size — a file, an unmeasured product — is listed below
-              * it, since there is nothing truthful to hang.
-              */}
-            <RoomView
-              photoUrl={fileUrl(buying)}
-              scenes={scenes}
-              products={products}
-              currency={products[0]?.currency ?? 'NGN'}
-              working={working}
-              onAdd={(productId, variantId) => addToBasket(productId, variantId, buying)}
-            />
-
-            {products.length === 0 ? (
-              <p className="q-empty">Nothing is priced yet.</p>
-            ) : products.filter((p) => !p.size && p.variants.every((v) => !v.size)).map((p) => (
-              <div key={p.id} className="q-stack q-stack-xs">
-                <span className="q-text-body">
-                  {p.name}
-                  <span className="q-meta"> &middot; {p.kind === 'digital' ? 'a file' : 'made and sent'}</span>
-                </span>
-                {(p.variants.length === 0 ? [null] : p.variants).map((variant) => {
-                  const key = `${p.id}:${variant?.id ?? 'base'}`;
-                  return (
-                    <div className="q-stack q-stack-xs" key={key}>
-                      <span className="q-row q-row-between">
-                        <span className="q-meta">{variant?.name ?? 'Standard'}</span>
-                        <span className="q-row q-row-sm">
-                          <strong className="q-num">
-                            {money(p.price + (variant?.priceDelta ?? 0), p.currency)}
-                          </strong>
-                          <button type="button" className="q-btn q-btn-secondary q-btn-xs"
-                            onClick={() => addToBasket(p.id, variant?.id ?? null, buying)}>
-                            Add
-                          </button>
-                        </span>
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-          </section>
-        )}
-
-        {basketLines.length > 0 && (
-          <section className="q-card q-stack q-stack-sm">
-            <h2 className="q-section-title">Your order</h2>
-            {basketLines.map(({ line, product, variant }, i) => (
-              <div key={`${line.productId}-${line.variantId}-${line.fileId}-${i}`} className="q-row q-row-between">
-                <span className="q-text-body">
-                  {line.quantity > 1 ? `${line.quantity} × ` : ''}{product.name}
-                  {variant && <span className="q-meta"> · {variant.name}</span>}
-                  {fileName(line.fileId) && (
-                    <span className="q-meta"> &middot; {fileName(line.fileId)}</span>
-                  )}
-                </span>
-                <span className="q-row q-row-sm">
-                  <span className="q-num">{money((product.price + (variant?.priceDelta ?? 0)) * line.quantity, product.currency)}</span>
-                  <button
-                    type="button" className="q-btn q-btn-ghost q-btn-xs"
-                    onClick={() => setBasket((had) => had.filter((_, j) => j !== i))}
-                  >
-                    Remove
-                  </button>
-                </span>
-              </div>
-            ))}
-
-            <div className="q-row q-row-between">
-              <span className="q-strong">Total</span>
-              <strong className="q-num">{money(total, currency)}</strong>
-            </div>
-
-            <form className="q-stack q-stack-sm" onSubmit={order}>
-              <input
-                className="q-input" placeholder="Your name"
-                value={name} onChange={(e) => setName(e.target.value)} disabled={working}
-              />
-              <input
-                className="q-input" placeholder="Where to send it"
-                value={shipTo} onChange={(e) => setShipTo(e.target.value)} disabled={working}
-              />
-              <input
-                className="q-input" placeholder="Anything the studio should know"
-                value={note} onChange={(e) => setNote(e.target.value)} disabled={working}
-              />
-              <button className="q-btn q-btn-primary" type="submit" disabled={working}>
-                {working ? 'Sending' : 'Place the order'}
-              </button>
-              <p className="q-meta">
-                The studio will be in touch about paying. Nothing is charged here.
-              </p>
-            </form>
-          </section>
-        )}
-
-        {placed && basketLines.length === 0 && (
-          <p className="q-empty">
-            Your order is with the studio. They will be in touch about paying.
-          </p>
-        )}
-
         {viewing !== null && (
           <Lightbox
             files={allFiles}
             index={viewing}
             kept={picks.has(allFiles[viewing]?.id ?? '')}
-            canKeep={!!visitorEmail && mode !== 'buy'}
-            canBuy={!!forSale}
+            canKeep={!!visitorEmail}
+            canBuy={!!allFiles[viewing]?.url && storeKinds.some((kind) => storeAcceptsFile(kind, allFiles[viewing]?.mimeType ?? null))}
             canDownload={gallery.mayDownload}
             downloading={downloadingFileId === allFiles[viewing]?.id}
             onClose={() => setViewing(null)}
             onMove={setViewing}
             onToggleKeep={(id: string) => toggle(id)}
-            onBuy={(id: string) => { setViewing(null); setMode('buy'); setBuying(id); }}
+            onBuy={(id: string) => router.push(`${storePath}?photo=${encodeURIComponent(id)}`)}
             onDownload={(id: string) => download(id)}
           />
         )}

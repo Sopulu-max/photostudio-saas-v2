@@ -16,8 +16,8 @@ export function BookingIntakeFields({ design, clientFields, disabled, draft, dra
           <input className="q-input" name="name" autoComplete="name" maxLength={160} required disabled={disabled} />
         </label>
         <label className="q-auth-field">
-          <span className="q-label">Email</span>
-          <input className="q-input" name="email" type="email" autoComplete="email" maxLength={254} required disabled={disabled} />
+          <span className="q-label">Email <span className="q-bookform-optional">Optional</span></span>
+          <input className="q-input" name="email" type="email" autoComplete="email" maxLength={254} disabled={disabled} />
         </label>
       </>}
       <Fragment key={draftKey}>

@@ -40,12 +40,14 @@ export function validFormDesign(input: BookingFormDesign): BookingFormDesign {
 }
 
 export function validFormResponse(form: BookingFormDesign, input: {
-  name: string; email: string; details: string; preferredDate: string; answers: Record<string, string>;
+  name: string; email: string | null; details: string; preferredDate: string; answers: Record<string, string>;
 }) {
   const name = input.name.trim();
-  const email = input.email.trim().toLowerCase();
+  const email = input.email?.trim().toLowerCase() || null;
   if (!name || name.length > 160) throw new Error('Enter a name of up to 160 characters.');
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.');
+  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+    throw new Error('Enter a valid email address.');
+  }
   return { name, email, ...captureBookingFormResponse(form, input) };
 }
 

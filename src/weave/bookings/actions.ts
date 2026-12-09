@@ -100,17 +100,8 @@ export async function readBoard(): Promise<Board> {
  *
  * The studio selects a client record or creates one as part of the booking.
  *
- * AN EMAIL AND A PHONE NUMBER ARE REQUIRED WITH IT. A client the studio
- * created had a name and nothing else, which left nothing to reach them on and
- * nothing to ever invite them to an account with.
- *
- * Required is a deliberate narrowing of this system's usual rule, which is
- * that a thing may exist thin and grow — "a person can be an email address
- * typed into a gallery, and later the same person with a password". A studio
- * writing a booking down knows who it is for and how to reach them; a client
- * record with no way to reach the client is not an early version of anything,
- * it is a dead end that the gallery, the invoice and the account all run into
- * later. The studio asked for the floor to be here.
+ * A name identifies the client record. Email is useful contact information,
+ * but it is not required to record work; a phone number remains required.
  *
  * It does NOT make an account a condition of being booked. A client still
  * never signs up to have work done; these are the details the studio holds,
@@ -123,7 +114,7 @@ export async function createBooking(input: {
   billing?: FormData;
   form?: { id: string; revisedAt: string; answers: Record<string, string>; details?: string; preferredDate?: string };
   clientName: string;
-  /** How to reach them. Both required: a client nobody can reach is a dead end. */
+  /** Optional contact email and required phone number. */
   clientEmail?: string | null;
   clientPhone?: string | null;
   wants?: string;
@@ -176,7 +167,7 @@ export async function createBooking(input: {
    */
   const email = input.clientEmail?.trim().toLowerCase() || null;
   const phone = input.clientPhone?.trim() || null;
-  if (!email || !email.includes('@')) return { problem: 'A valid client email address is required.' };
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { problem: 'Enter a valid client email address.' };
   if (!phone) return { problem: 'A client phone number is required.' };
 
   /*
