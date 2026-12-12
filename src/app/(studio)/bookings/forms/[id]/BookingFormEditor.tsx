@@ -122,7 +122,7 @@ export function BookingFormEditor({ form, studioName, origin, catalogue }: {
             <fieldset className="q-bookform-standard">
               <legend className="q-label">Booking fields</legend>
               <label><input type="checkbox" checked={draft.askDate} onChange={(event) => change({ askDate: event.target.checked })} /> Preferred date</label>
-              <label><input type="checkbox" checked={draft.askDetails} onChange={(event) => change({ askDetails: event.target.checked })} /> Booking details</label>
+              <label><input type="checkbox" checked={draft.askDetails} onChange={(event) => change({ askDetails: event.target.checked })} /> Notes</label>
               <label><input type="checkbox" checked={draft.askPackages} onChange={(event) => change({ askPackages: event.target.checked })} /> Packages</label>
             </fieldset>
             <section className="q-bookform-questions" aria-label="Custom questions">

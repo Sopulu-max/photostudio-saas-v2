@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect, notFound } from 'next/navigation';
 import { readBooking } from '@/weave/bookings/actions';
 import { whoIsAsking } from '@/weave/studio';
-import { COLUMNS, sayOccasion, sayWhen } from '@/weave/bookings/shape';
+import { BOOKING_STAGES, sayOccasion, sayWhen } from '@/weave/bookings/shape';
 import { headers } from 'next/headers';
 import { filesForJob } from '@/weave/files/actions';
 import { galleriesForJob, galleryActivityForJob, galleryTemplates } from '@/weave/galleries/actions';
@@ -33,14 +33,13 @@ export const dynamic = 'force-dynamic';
 
 /** The log, as sentences. A reading that needs a key is not a reading. */
 function say(action: string, payload: Record<string, unknown>): string {
-  const heading = (turn: unknown) =>
-    COLUMNS.find((c) => c.turn === turn)?.heading ?? String(turn);
-
   if (action === 'started') {
     return payload.client ? `Started for ${payload.client}` : 'Started';
   }
-  if (action === 'turn_changed') {
-    return `Moved from ${heading(payload.from)} to ${heading(payload.to)}`;
+  if (action === 'turn_changed') return 'Booking action updated';
+  if (action === 'stage_changed') {
+    const stageName = (value: unknown) => BOOKING_STAGES.find((stage) => stage.value === value)?.label ?? String(value);
+    return `Status changed from ${stageName(payload.from)} to ${stageName(payload.to)}`;
   }
   if (action === 'invoice_issued') return `Invoice ${payload.number} issued`;
   if (action === 'packages_changed') return 'Packages updated';

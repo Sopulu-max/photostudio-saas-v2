@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
 import { theDashboard, upcomingDeadlines, upcomingShoots } from '@/weave/dashboard/actions';
+import { overviewRange, studioOverview } from '@/weave/dashboard/overview';
 import { staffingGaps } from '@/weave/dashboard/shape';
 import { recentStudioActivity } from '@/weave/dashboard/activity';
 import { bookingPaymentOverview } from '@/weave/payments/queries';
@@ -196,4 +197,64 @@ it('traces recorded payments to their invoice and calculates monthly receipts se
       href: `/payments/${invoice.number}`, related: { label: 'Booking', href: `/bookings/${booking.id}` },
     }),
   ]));
+});
+
+it('derives revenue series, period deltas, and booking stage/turn breakdowns for studioOverview', async () => {
+  const studioId = await studio('Dashboard overview analytics test');
+  const otherStudioId = await studio('Dashboard overview isolation test');
+  const { data: person } = await db.from('people').insert({ studio_id: studioId, name: 'Overview Operator' })
+    .select('id').single().throwOnError();
+  vi.mocked(whoIsAsking).mockResolvedValue({
+    studioId, personId: person.id, userId: 'test', studioName: 'Dashboard overview analytics test',
+  });
+
+  const { data: bookings } = await db.from('bookings').insert([
+    { studio_id: studioId, occasion: 'November portrait', accepted_at: '2026-11-05T10:00:00Z', turn: 'scheduled', stage: 'booked' },
+    { studio_id: studioId, occasion: 'November edit', accepted_at: '2026-11-10T10:00:00Z', turn: 'us', stage: 'editing' },
+    { studio_id: studioId, occasion: 'Pending enquiry', requested_at: '2026-11-12T10:00:00Z', turn: 'us', stage: 'enquiry' },
+    { studio_id: otherStudioId, occasion: 'Other studio booking', accepted_at: '2026-11-05T10:00:00Z', turn: 'done', stage: 'delivered' },
+  ]).select('id, occasion').throwOnError();
+  const mainBookingId = bookings.find((b) => b.occasion === 'November portrait')!.id;
+
+  await db.rpc('issue_booking_invoice', {
+    p_studio_id: studioId, p_booking_id: mainBookingId, p_actor_id: person.id,
+    p_description: 'November portrait', p_currency: 'NGN',
+    p_total_minor: 150_000, p_deposit_minor: null, p_instructions: null,
+  }).throwOnError();
+  const { data: inv } = await db.from('booking_invoices').select('id')
+    .eq('studio_id', studioId).eq('booking_id', mainBookingId).single().throwOnError();
+  await db.rpc('record_booking_payment', {
+    p_studio_id: studioId, p_booking_id: mainBookingId, p_actor_id: person.id,
+    p_invoice_id: inv.id, p_payment_id: randomUUID(), p_amount_minor: 40_000,
+    p_received_on: '2026-10-12', p_reference: 'Prior month',
+  }).throwOnError();
+  await db.rpc('record_booking_payment', {
+    p_studio_id: studioId, p_booking_id: mainBookingId, p_actor_id: person.id,
+    p_invoice_id: inv.id, p_payment_id: randomUUID(), p_amount_minor: 60_000,
+    p_received_on: '2026-11-09', p_reference: 'Current month',
+  }).throwOnError();
+
+  const { data: order } = await db.from('orders').insert({
+    studio_id: studioId, booking_id: mainBookingId, currency: 'NGN',
+    placed_at: '2026-11-10T10:00:00Z', paid_at: '2026-11-11T10:00:00Z',
+  }).select('id').single().throwOnError();
+  await db.from('order_items').insert({
+    studio_id: studioId, order_id: order.id, name: 'Framed print', kind: 'physical',
+    unit_price: 20_000, quantity: 1,
+  }).throwOnError();
+
+  const month = await studioOverview(overviewRange('month', '2026-11-25'), '2026-11-25');
+  expect(month).not.toBeNull();
+  expect(month!.primaryCurrency).toBe('NGN');
+  expect(month!.receiptsBreakdown.combined).toEqual([{ currency: 'NGN', amount: 80_000 }]);
+  expect(month!.receiptsBreakdown.previousCombined).toEqual([{ currency: 'NGN', amount: 40_000 }]);
+  expect(month!.receiptsBreakdown.deltaPct).toBe(100);
+  expect(month!.revenueSeries.reduce((sum, b) => sum + b.total, 0)).toBe(80_000);
+  expect(month!.bookings.byStage.find((s) => s.stage === 'editing')?.count).toBe(1);
+  expect(month!.bookings.byStage.find((s) => s.stage === 'enquiry')?.count).toBe(1);
+  expect(month!.bookings.byStage.find((s) => s.stage === 'delivered')?.count).toBe(0);
+
+  const year = await studioOverview(overviewRange('year', '2026-11-25'), '2026-11-25');
+  expect(year!.revenueSeries).toHaveLength(11);
+  expect(year!.receiptsBreakdown.combined).toEqual([{ currency: 'NGN', amount: 120_000 }]);
 });

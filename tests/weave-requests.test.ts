@@ -145,7 +145,7 @@ describe('how waiting is said', () => {
   const one = (over: Partial<Request> = {}): Request => ({
     id: 'a', clientId: null, wants: 'A sitting', askedFor: null, askedBy: 'Ada',
     askedByEmail: 'ada@weave.test', requestedAt: new Date().toISOString(),
-    token: 'tok', packageAnswers: [], ...over,
+    stage: 'enquiry', token: 'tok', packageAnswers: [], ...over,
   });
 
   it('says the silence rather than showing nothing', () => {

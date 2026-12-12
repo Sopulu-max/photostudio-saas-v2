@@ -17,6 +17,18 @@ import type { BookingFormSubmission } from './formShape';
  */
 export type Turn = 'us' | 'them' | 'scheduled' | 'done';
 
+/** Where the booking is in production. This is freely editable, not a workflow gate. */
+export type BookingStage = 'enquiry' | 'booked' | 'selected' | 'editing' | 'completed' | 'delivered';
+
+export const BOOKING_STAGES: { value: BookingStage; label: string }[] = [
+  { value: 'enquiry', label: 'Enquiry' },
+  { value: 'booked', label: 'Booked' },
+  { value: 'selected', label: 'Selected' },
+  { value: 'editing', label: 'Editing' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'delivered', label: 'Delivered' },
+];
+
 export const MAX_PACKAGE_QUANTITY = 2_147_483_647;
 
 export type PackageQuantity = { packageId: string; quantity: number };
@@ -29,13 +41,6 @@ export type BookingPackage = {
   unitMinor: number | null;
   currency: string;
 };
-
-export const COLUMNS: { turn: Turn; heading: string; absent: string }[] = [
-  { turn: 'us', heading: 'Action needed', absent: 'No action needed.' },
-  { turn: 'them', heading: 'Awaiting client', absent: 'Nothing awaiting a client.' },
-  { turn: 'scheduled', heading: 'Scheduled', absent: 'Nothing scheduled.' },
-  { turn: 'done', heading: 'Complete', absent: 'Nothing completed.' },
-];
 
 /**
  * A booking on the board.
@@ -52,6 +57,7 @@ export type BookingCard = {
   wants: string | null;
   clientName: string | null;
   turn: Turn;
+  stage: BookingStage;
   /** What it is for, in the studio's own words. Shown exactly as typed. */
   occasion: string | null;
   /** The day the occasion falls on, which is not always the day worked. */
@@ -82,8 +88,6 @@ export function sayWhen(on: string | null, at: string | null): string {
   return at ? `${day}, ${at.slice(0, 5)}` : day;
 }
 
-export type Board = { turn: Turn; heading: string; absent: string; bookings: BookingCard[] }[];
-
 /**
  * Work that has arrived from outside and not been answered.
  *
@@ -103,6 +107,7 @@ export type Request = {
   askedBy: string | null;
   askedByEmail: string | null;
   requestedAt: string;
+  stage: BookingStage;
   /** Where the asker reads the answer. The studio sends them here. */
   token: string | null;
 };

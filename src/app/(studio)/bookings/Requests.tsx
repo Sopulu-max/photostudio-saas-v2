@@ -11,6 +11,7 @@ import { PackageLines } from '@/components/PackageLines';
 import { beginPackageEdit, packageEditChanged, type BookingPackageEdit, type PackageChoice } from '@/weave/bookings/packageSelection';
 import type { ClientMatch } from '@/weave/clients/shape';
 import { PickClient } from './new/PickClient';
+import { BookingStagePicker } from './BookingStagePicker';
 
 /**
  * What somebody outside has asked for, and not yet been answered about.
@@ -72,6 +73,8 @@ export function Requests({ waiting, catalogue, origin, today, heading = true }: 
               </div>
               <span className="q-ask-waited">{sayWaiting(ask.requestedAt, asOf)}</span>
             </header>
+
+            <BookingStagePicker bookingId={ask.id} stage={ask.stage} compact />
 
             {ask.wants && <p className="q-ask-wants">{ask.wants}</p>}
             {ask.formSubmission && (

@@ -114,6 +114,7 @@ export type OrderLine = {
   quantity: number;
   fileId: string | null;
   fileName: string | null;
+  fileUrl?: string | null;
   variantName: string | null;
 };
 
@@ -122,6 +123,7 @@ export type Order = {
   galleryId: string | null;
   bookingId: string | null;
   who: string | null;
+  email?: string | null;
   shipTo: string | null;
   discountCode: string | null;
   discountOff: number;

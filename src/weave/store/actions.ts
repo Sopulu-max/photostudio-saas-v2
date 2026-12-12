@@ -1,5 +1,6 @@
 'use server';
 
+import { randomUUID } from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { refreshGallery } from '@/weave/galleries/revalidate';
 import { weave as db } from '@/weave/db';
@@ -94,6 +95,27 @@ export async function addPriceList(input: { name: string }): Promise<{ id: strin
   if (error) throw new Error('Could not make that price list');
   revalidatePath('/store');
   return { id: data.id };
+}
+
+/** Choose the catalogue shown by the studio's independent public store. */
+export async function setPublicPriceList(input: { priceListId: string | null }): Promise<void> {
+  const who = await whoIsAsking();
+  if (!who) throw new Error('Sign in first');
+  if (input.priceListId) {
+    const { data } = await db.from('price_lists').select('id').eq('id', input.priceListId)
+      .eq('studio_id', who.studioId).maybeSingle();
+    if (!data) throw new Error('Choose a price list from this studio');
+  }
+  const { error: clearError } = await db.from('price_lists').update({ is_default: false })
+    .eq('studio_id', who.studioId);
+  if (clearError) throw new Error('Could not change the public store');
+  if (input.priceListId) {
+    const { error } = await db.from('price_lists').update({ is_default: true })
+      .eq('id', input.priceListId).eq('studio_id', who.studioId);
+    if (error) throw new Error('Could not change the public store');
+  }
+  revalidatePath('/store');
+  revalidatePath('/orders');
 }
 
 export async function addProduct(input: {
@@ -225,6 +247,135 @@ export async function whatIsForSale(token: string): Promise<PriceList | null> {
   if (error || !data) return null;
 
   return shapePriceList(data as unknown as PriceListRow, gallery.studio_id);
+}
+
+/** The catalogue selected for a studio's public store, independent of galleries. */
+export async function publicStoreForSlug(slug: string): Promise<{
+  studioId: string; studioName: string; slug: string; list: PriceList | null;
+} | null> {
+  const { data: studio } = await db.from('studios').select('id, name, slug').eq('slug', slug).maybeSingle();
+  if (!studio) return null;
+  const { data, error } = await db.from('price_lists').select(PRICE_LIST_SELECT)
+    .eq('studio_id', studio.id).eq('is_default', true)
+    .eq('products.studio_id', studio.id).eq('products.variants.studio_id', studio.id)
+    .maybeSingle();
+  if (error) return null;
+  const list = data ? shapePriceList(data as unknown as PriceListRow, studio.id) : null;
+  if (list) list.products = list.products.filter((product) => product.kind === 'physical');
+  return { studioId: studio.id, studioName: studio.name, slug: studio.slug, list };
+}
+
+/** Prepare a private upload for a public customer ordering a print by itself. */
+export async function preparePublicPrintUpload(input: {
+  slug: string; name: string;
+}): Promise<{ path: string; token: string }> {
+  const storefront = await publicStoreForSlug(input.slug);
+  if (!storefront?.list?.products.length) throw new Error('This print store is not available');
+  const safeName = input.name.replace(/[^\w.\-]+/g, '_').slice(-120) || 'print-image';
+  const path = `${storefront.studioId}/print-orders/${randomUUID()}-${safeName}`;
+  const { data, error } = await db.storage.from('weave-files').createSignedUploadUrl(path);
+  if (error || !data) throw new Error('Could not prepare the image upload');
+  return { path: data.path, token: data.token };
+}
+
+/** Record a successfully uploaded customer image as a studio file. */
+export async function finishPublicPrintUpload(input: {
+  slug: string; path: string; name: string;
+}): Promise<{ id: string; name: string }> {
+  const storefront = await publicStoreForSlug(input.slug);
+  if (!storefront?.list?.products.length || !input.path.startsWith(`${storefront.studioId}/print-orders/`)) {
+    throw new Error('That upload is not part of this print store');
+  }
+  const { data: object, error: storageError } = await db.storage.from('weave-files').info(input.path);
+  const type = object?.contentType ?? object?.metadata?.mimetype ?? '';
+  const bytes = object?.size ?? object?.metadata?.size ?? 0;
+  if (storageError || !object || !type.startsWith('image/') || bytes > 100 * 1024 * 1024) {
+    throw new Error('Upload a print-ready image under 100 MB');
+  }
+  const name = input.name.trim().slice(0, 200) || 'Customer image';
+  const { data, error } = await db.from('files').insert({
+    studio_id: storefront.studioId, booking_id: null, storage_path: input.path,
+    name, mime_type: type, size_bytes: bytes, added_by: null,
+  }).select('id').single();
+  if (error || !data) throw new Error('Could not record the uploaded image');
+  return { id: data.id, name };
+}
+
+/** An order placed from the studio catalogue, with no gallery or booking. */
+export async function placePublicStoreOrder(input: {
+  slug: string; name: string; email: string; shipTo: string; note?: string;
+  lines: BasketLine[];
+}): Promise<{ id: string }> {
+  if (!input.lines.length) throw new Error('Add a print to the order');
+  const storefront = await publicStoreForSlug(input.slug);
+  if (!storefront?.list?.products.length) throw new Error('This print store is not available');
+  const email = input.email.trim().toLowerCase();
+  const name = input.name.trim();
+  const shipTo = input.shipTo.trim();
+  if (!name) throw new Error('Enter a name');
+  if (!email.includes('@')) throw new Error('Enter a valid email');
+  if (!shipTo) throw new Error('Enter a delivery address');
+
+  const productIds = [...new Set(input.lines.map((line) => line.productId))];
+  const fileIds = [...new Set(input.lines.map((line) => line.fileId).filter((id): id is string => !!id))];
+  if (fileIds.length !== 1 || input.lines.some((line) => !line.fileId)) {
+    throw new Error('Choose one image for the print order');
+  }
+  const [{ data: products }, { data: files }] = await Promise.all([
+    db.from('products').select('id, name, kind, price, currency, deliverable:deliverables(studio_id, name, kind), variants:product_variants(id, name, price_delta)')
+      .eq('studio_id', storefront.studioId).eq('price_list_id', storefront.list.id).in('id', productIds)
+      .eq('variants.studio_id', storefront.studioId),
+    db.from('files').select('id, mime_type, storage_path').eq('studio_id', storefront.studioId).in('id', fileIds),
+  ]);
+  const byId = new Map((products ?? []).map((product) => [product.id, product]));
+  const file = files?.[0];
+  const pathPrefix = `${storefront.studioId}/print-orders/`;
+  if (!file || !file.storage_path.startsWith(pathPrefix) || !storeAcceptsFile('physical', file.mime_type)) {
+    throw new Error('Choose a valid image uploaded for this print store');
+  }
+  const lines = input.lines.flatMap((line) => {
+    const product = byId.get(line.productId);
+    if (!product || product.kind !== 'physical' || !Number.isSafeInteger(line.quantity) || line.quantity < 1 || line.quantity > 100) return [];
+    const variants = (product.variants ?? []) as { id: string; name: string; price_delta: number }[];
+    const variant = line.variantId ? variants.find((candidate) => candidate.id === line.variantId) : null;
+    if (line.variantId && !variant) return [];
+    const linked = linkedProduct<ProductIdentity>(product as unknown as Linked<ProductIdentity>, storefront.studioId);
+    return [{ line, product, variant: variant ?? null, identity: linked ?? product }];
+  });
+  if (lines.length !== input.lines.length) throw new Error('One or more print options are no longer available');
+  if (lines.some(({ product }) => product.currency !== lines[0].product.currency)) {
+    throw new Error('Place a separate order for products in a different currency');
+  }
+
+  const { data: matches } = await db.from('people').select('id').eq('studio_id', storefront.studioId).eq('email', email).limit(2);
+  let personId = matches?.length === 1 ? matches[0].id : null;
+  if (!personId) {
+    const { data: person, error } = await db.from('people').insert({ studio_id: storefront.studioId, name, email }).select('id').single();
+    if (error || !person) throw new Error('Could not record the customer');
+    personId = person.id;
+  }
+  const { data: order, error } = await db.from('orders').insert({
+    studio_id: storefront.studioId, person_id: personId, ship_to: shipTo,
+    note: input.note?.trim() || null, currency: lines[0].product.currency,
+  }).select('id').single();
+  if (error || !order) throw new Error('Could not place the print order');
+  const { error: itemsError } = await db.from('order_items').insert(lines.map(({ line, product, variant, identity }) => ({
+    studio_id: storefront.studioId, order_id: order.id, product_id: product.id,
+    product_variant_id: variant?.id ?? null, file_id: line.fileId, name: identity.name,
+    variant_name: variant?.name ?? null, kind: 'physical',
+    unit_price: product.price + (variant?.price_delta ?? 0), quantity: line.quantity,
+  })));
+  if (itemsError) {
+    await db.from('orders').delete().eq('id', order.id).eq('studio_id', storefront.studioId);
+    throw new Error('Could not record the print order');
+  }
+  await db.from('events').insert({
+    studio_id: storefront.studioId, subject_type: 'order', subject_id: order.id,
+    action: 'placed', actor_id: personId, payload: { source: 'public_store', lines: lines.length },
+  });
+  revalidatePath('/orders');
+  revalidatePath('/dashboard');
+  return { id: order.id };
 }
 
 /**
@@ -427,7 +578,7 @@ async function readOrders(q: { studioId: string; bookingId?: string }): Promise<
     .select('id, gallery_id, booking_id, ship_to, note, currency, discount_code, discount_off, '
       + 'placed_at, paid_at, fulfilled_at, '
       + 'person:people(name, email), '
-      + 'items:order_items(id, name, variant_name, kind, unit_price, quantity, file_id, file:files(name))')
+      + 'items:order_items(id, name, variant_name, kind, unit_price, quantity, file_id, file:files(name, storage_path))')
     .eq('studio_id', q.studioId)
     .order('placed_at', { ascending: false });
 
@@ -439,7 +590,7 @@ async function readOrders(q: { studioId: string; bookingId?: string }): Promise<
     throw new Error('Could not read the orders');
   }
 
-  return ((data ?? []) as unknown as {
+  const rows = (data ?? []) as unknown as {
     id: string; gallery_id: string | null; booking_id: string | null;
     ship_to: string | null; note: string | null; currency: string;
     discount_code: string | null; discount_off: number;
@@ -447,13 +598,21 @@ async function readOrders(q: { studioId: string; bookingId?: string }): Promise<
     person: { name: string; email: string | null } | null;
     items: {
       id: string; name: string; variant_name: string | null; kind: ProductKind; unit_price: number;
-      quantity: number; file_id: string | null; file: { name: string } | null;
+      quantity: number; file_id: string | null; file: { name: string; storage_path: string } | null;
     }[];
-  }[]).map((o) => ({
+  }[];
+  const paths = [...new Set(rows.flatMap((order) => order.items.flatMap((item) => item.file?.storage_path ? [item.file.storage_path] : [])))];
+  const { data: signed } = paths.length
+    ? await db.storage.from('weave-files').createSignedUrls(paths, 60 * 60)
+    : { data: [] };
+  const urlFor = new Map((signed ?? []).map((item) => [item.path, item.signedUrl]));
+
+  return rows.map((o) => ({
     id: o.id,
     galleryId: o.gallery_id,
     bookingId: o.booking_id,
     who: o.person?.name ?? o.person?.email ?? null,
+    email: o.person?.email ?? null,
     shipTo: o.ship_to,
     note: o.note,
     currency: o.currency,
@@ -471,6 +630,7 @@ async function readOrders(q: { studioId: string; bookingId?: string }): Promise<
       quantity: i.quantity,
       fileId: i.file_id,
       fileName: i.file?.name ?? null,
+      fileUrl: i.file?.storage_path ? urlFor.get(i.file.storage_path) ?? null : null,
     })),
   }));
 }

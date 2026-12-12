@@ -13,7 +13,7 @@ import type { ClientMatch } from '@/weave/clients/shape';
 import { priceForInvoice } from '@/weave/payments/shape';
 import type { PackageQuantity } from '@/weave/bookings/shape';
 import { adjustPackageQuantity, selectedPackageLines, type PackageChoice } from '@/weave/bookings/packageSelection';
-import { selectedBookingForm, type StaffBookingForm } from '@/weave/bookings/formShape';
+import { MAX_BOOKING_FORM_ANSWER, selectedBookingForm, type StaffBookingForm } from '@/weave/bookings/formShape';
 import { money } from '@/weave/store/shape';
 import { PickClient } from './PickClient';
 import { PickCrew } from './PickCrew';
@@ -181,7 +181,7 @@ export function TakeBooking({
 
       <section className="q-stack" aria-label="Booking information">
         {activeForm.introduction && <p className="q-meta q-new-booking-introduction">{activeForm.introduction}</p>}
-        <BookingIntakeFields design={activeForm} disabled={working}
+        <BookingIntakeFields design={activeForm} disabled={working} includeDetails={false}
           draftKey={activeForm.id} draft={formDrafts[activeForm.id]} clientFields={<>
             <PickClient client={existingClient} disabled={working} onSelect={selectClient} />
             {!existingClient && (
@@ -194,7 +194,7 @@ export function TakeBooking({
               </label>
             )}
             <label className="q-auth-field">
-              <span className="q-label">Email <span className="q-bookform-optional">Optional</span></span>
+              <span className="q-label">Email</span>
               <input
                 className="q-input" type="email" value={clientEmail} disabled={working}
                 readOnly={Boolean(existingClient?.email)}
@@ -276,6 +276,20 @@ export function TakeBooking({
                 is above — they differ for a pre-wedding session.
               </span>
             </label>
+
+            {activeForm.askDetails && (
+              <label className="q-auth-field" key={activeForm.id}>
+                <span className="q-label">Notes</span>
+                <textarea
+                  className="q-input"
+                  name="details"
+                  rows={3}
+                  maxLength={MAX_BOOKING_FORM_ANSWER}
+                  defaultValue={formDrafts[activeForm.id]?.details}
+                  disabled={working}
+                />
+              </label>
+            )}
           </section>
 
           <section className="q-stack">

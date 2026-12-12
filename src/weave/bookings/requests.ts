@@ -91,6 +91,7 @@ export async function requestBooking(input: {
     requester_email: email,
     wants,
     asked_for: input.askedFor || null,
+    stage: 'enquiry',
     // Unanswered, so it stays off the board until somebody takes it.
     turn: 'us',
     requested_at: new Date().toISOString(),
@@ -166,7 +167,7 @@ export async function requestsWaiting(formId?: string): Promise<PendingRequest[]
   if (!who) return [];
 
   const query = db.from('bookings')
-    .select('id, wants, package_answers, request_form_id, form_submission, asked_for, requested_at, created_at, '
+    .select('id, wants, package_answers, request_form_id, form_submission, asked_for, requested_at, stage, created_at, '
       + `request_token, client_id, requester_name, requester_email, updated_at, client:people(name, email), packages:booking_packages(${BOOKING_PACKAGE_COLUMNS})`)
     .eq('studio_id', who.studioId)
     .eq('client.studio_id', who.studioId)
@@ -185,7 +186,7 @@ export async function requestsWaiting(formId?: string): Promise<PendingRequest[]
   }
 
   return ((data ?? []) as unknown as {
-    id: string; wants: string | null; package_answers: PackageAnswer[]; asked_for: string | null;
+    id: string; wants: string | null; package_answers: PackageAnswer[]; asked_for: string | null; stage: PendingRequest['stage'];
     request_form_id: string | null; form_submission: BookingFormSubmission | null;
     requested_at: string | null; created_at: string; request_token: string | null;
     client_id: string | null; requester_name: string | null; requester_email: string | null;
@@ -204,6 +205,7 @@ export async function requestsWaiting(formId?: string): Promise<PendingRequest[]
     askedBy: row.requester_name ?? row.client?.name ?? null,
     askedByEmail: row.requester_email ?? row.client?.email ?? null,
     requestedAt: row.requested_at ?? row.created_at,
+    stage: row.stage,
     token: row.request_token,
   }));
 }
@@ -219,7 +221,7 @@ export async function requestsAnswered(limit = 25, formId?: string): Promise<Ans
   if (!who) return [];
 
   const query = db.from('bookings')
-    .select('id, wants, package_answers, request_form_id, form_submission, asked_for, requested_at, created_at, accepted_at, declined_at, '
+    .select('id, wants, package_answers, request_form_id, form_submission, asked_for, requested_at, stage, created_at, accepted_at, declined_at, '
       + 'declined_because, request_token, client_id, requester_name, requester_email, client:people(name, email)')
     .eq('studio_id', who.studioId)
     .eq('client.studio_id', who.studioId)
@@ -236,7 +238,7 @@ export async function requestsAnswered(limit = 25, formId?: string): Promise<Ans
   }
 
   return ((data ?? []) as unknown as {
-    id: string; wants: string | null; package_answers: PackageAnswer[]; asked_for: string | null;
+    id: string; wants: string | null; package_answers: PackageAnswer[]; asked_for: string | null; stage: AnsweredRequest['stage'];
     request_form_id: string | null; form_submission: BookingFormSubmission | null;
     requested_at: string | null; created_at: string;
     accepted_at: string | null; declined_at: string | null; declined_because: string | null;
@@ -254,6 +256,7 @@ export async function requestsAnswered(limit = 25, formId?: string): Promise<Ans
     askedBy: row.requester_name ?? row.client?.name ?? null,
     askedByEmail: row.requester_email ?? row.client?.email ?? null,
     requestedAt: row.requested_at ?? row.created_at,
+    stage: row.stage,
     token: row.request_token,
     answer: row.accepted_at ? 'taken' : 'turned away',
     answeredAt: (row.accepted_at ?? row.declined_at)!,

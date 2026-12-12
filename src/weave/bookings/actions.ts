@@ -9,7 +9,7 @@ import { invoiceFrom, paymentFrom } from '@/weave/payments/forms';
 import { INVOICE_TOKEN } from '@/weave/payments/shape';
 import { BOOKING_FORM_ID, type BookingFormField, type BookingFormSubmission } from './formShape';
 import { captureBookingFormResponse } from './formValidation';
-import { COLUMNS, type Board, type BookingListEntry, type PackageAnswer, type PackageQuantity, type Turn } from './shape';
+import { BOOKING_STAGES, type BookingListEntry, type BookingStage, type PackageAnswer, type PackageQuantity, type Turn } from './shape';
 import { packageWriteLines } from './packageSelection';
 
 /**
@@ -39,7 +39,7 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
    */
   const { data, error } = await db
     .from('bookings')
-    .select('id, wants, turn, occasion, occasion_on, scheduled_for, at, client:people(name, avatar_path)')
+    .select('id, wants, turn, stage, occasion, occasion_on, scheduled_for, at, client:people(name, avatar_path)')
     .eq('studio_id', who.studioId)
     .eq('client.studio_id', who.studioId)
     .not('accepted_at', 'is', null)
@@ -51,7 +51,7 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
   }
 
   const rows = (data ?? []) as unknown as {
-    id: string; wants: string | null; turn: Turn;
+    id: string; wants: string | null; turn: Turn; stage: BookingStage;
     occasion: string | null; occasion_on: string | null;
     scheduled_for: string | null; at: string | null;
     client: { name: string; avatar_path: string | null } | null;
@@ -64,6 +64,7 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
     clientName: r.client?.name ?? null,
     avatarUrl: faces?.get(r.client?.avatar_path ?? '') ?? null,
     turn: r.turn,
+    stage: r.stage,
     occasion: r.occasion,
     occasionOn: r.occasion_on,
     on: r.scheduled_for,
@@ -76,23 +77,6 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
    * to a place in a sequence of dates.
    */
   return cards.sort((a, b) => (a.on ?? '9999').localeCompare(b.on ?? '9999'));
-}
-
-/**
- * The same work, grouped by whose move it is.
- *
- * A second reading of one list rather than a second query. The phone reads it
- * this way because a day is a sequence of things somebody has to do; a flat
- * list is what a room of work looks like.
- */
-export async function readBoard(): Promise<Board> {
-  const held = await bookingsHeld();
-  return COLUMNS.map((col) => ({
-    ...col,
-    bookings: held
-      .filter((c) => c.turn === col.turn)
-      .slice(0, col.turn === 'done' ? 10 : undefined),
-  }));
 }
 
 /**
@@ -302,6 +286,7 @@ export type BookingDetail = {
   formSubmission: BookingFormSubmission | null;
   askedFor: string | null;
   turn: Turn;
+  stage: BookingStage;
   occasion: string | null;
   occasionOn: string | null;
   on: string | null;
@@ -316,7 +301,7 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
 
   const [booking, log] = await Promise.all([
     db.from('bookings')
-      .select('id, wants, package_answers, form_submission, turn, occasion, occasion_on, asked_for, scheduled_for, '
+      .select('id, wants, package_answers, form_submission, turn, stage, occasion, occasion_on, asked_for, scheduled_for, '
         + 'at, created_at, client_id, requester_name, client:people(name)')
       .eq('id', id)
       .eq('studio_id', who.studioId)
@@ -337,7 +322,7 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
   if (!booking.data) return null;
 
   const row = booking.data as unknown as {
-    id: string; wants: string | null; package_answers: PackageAnswer[]; form_submission: BookingFormSubmission | null; turn: Turn;
+    id: string; wants: string | null; package_answers: PackageAnswer[]; form_submission: BookingFormSubmission | null; turn: Turn; stage: BookingStage;
     occasion: string | null; occasion_on: string | null;
     asked_for: string | null; scheduled_for: string | null; at: string | null;
     created_at: string; client_id: string | null; requester_name: string | null; client: { name: string } | null;
@@ -353,6 +338,7 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
     formSubmission: row.form_submission,
     askedFor: row.asked_for,
     turn: row.turn,
+    stage: row.stage,
     occasion: row.occasion,
     occasionOn: row.occasion_on,
     on: row.scheduled_for,
@@ -430,33 +416,27 @@ export async function amendBooking(input: {
   revalidatePath('/dashboard');
 }
 
-/** Move a booking to another column. The database records the transition itself. */
-export async function moveBooking(input: { bookingId: string; turn: Turn }): Promise<void> {
+/** Set a booking's production stage directly; every stage can follow every other stage. */
+export async function changeBookingStage(input: { bookingId: string; stage: BookingStage }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
+  if (!BOOKING_STAGES.some((stage) => stage.value === input.stage)) throw new Error('Select a valid booking stage.');
 
-  const { error } = await db
-    .from('bookings')
-    .update({ turn: input.turn })
-    .eq('id', input.bookingId)
-    .eq('studio_id', who.studioId);
-
-  if (error) {
-    console.error('Failed to move the booking:', error);
-    throw new Error('Could not move that booking');
-  }
-
-  await db.from('events').insert({
-    studio_id: who.studioId,
-    subject_type: 'booking',
-    subject_id: input.bookingId,
-    action: 'turn_changed',
-    actor_id: who.personId,
-    payload: { to: input.turn },
+  const { error } = await db.rpc('change_booking_stage', {
+    p_studio_id: who.studioId,
+    p_actor_id: who.personId,
+    p_booking_id: input.bookingId,
+    p_stage: input.stage,
   });
+  if (error) {
+    if (error.code === 'P0001') throw new Error(error.message);
+    console.error('Failed to change the booking stage:', error);
+    throw new Error('Could not save the booking stage.');
+  }
 
   revalidatePath('/');
   revalidatePath('/bookings');
+  revalidatePath('/bookings/requests');
   revalidatePath(`/bookings/${input.bookingId}`);
   revalidatePath('/dashboard');
 }

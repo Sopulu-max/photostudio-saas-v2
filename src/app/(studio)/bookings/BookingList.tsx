@@ -5,6 +5,7 @@ import { ArrowUpRight, CalendarMinus, Search, X } from 'lucide-react';
 import { useState } from 'react';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { sayWhen, type BookingListEntry } from '@/weave/bookings/shape';
+import { BookingStagePicker } from './BookingStagePicker';
 
 const views = [
   { id: 'all', label: 'All bookings' },
@@ -26,13 +27,17 @@ function BookingRow({ booking, today }: { booking: BookingListEntry; today: stri
 
   return (
     <li className="q-bookings-item">
-      <Link className="q-bookings-row q-plain-link" href={`/bookings/${booking.id}`}>
-        <span className="q-bookings-client">
+      <Link className="q-bookings-client q-bookings-cell-link q-plain-link" href={`/bookings/${booking.id}`}>
           <PersonAvatar name={booking.clientName ?? '?'} url={booking.avatarUrl} />
           <strong className="q-bookings-client-name">{name}</strong>
-        </span>
-        <span className="q-bookings-occasion">{booking.occasion ?? booking.wants ?? 'No occasion given'}</span>
-        <span className="q-bookings-when">
+      </Link>
+      <Link className="q-bookings-occasion q-bookings-cell-link q-plain-link" href={`/bookings/${booking.id}`}>
+        {booking.occasion ?? booking.wants ?? 'No occasion given'}
+      </Link>
+      <span className="q-bookings-status">
+        <BookingStagePicker bookingId={booking.id} stage={booking.stage} compact />
+      </span>
+      <Link className="q-bookings-when q-bookings-cell-link q-plain-link" href={`/bookings/${booking.id}`}>
           {date && booking.on ? (
             <time className="q-bookings-date" data-today={booking.on === today || undefined}
               dateTime={time ? `${booking.on}T${time}` : booking.on}
@@ -51,8 +56,9 @@ function BookingRow({ booking, today }: { booking: BookingListEntry; today: stri
               <CalendarMinus size={17} aria-hidden="true" /> No date set
             </span>
           )}
-        </span>
-        <ArrowUpRight className="q-bookings-open" size={17} aria-hidden="true" />
+      </Link>
+      <Link className="q-bookings-open q-bookings-cell-link q-plain-link" href={`/bookings/${booking.id}`} aria-label={`Open booking for ${name}`}>
+        <ArrowUpRight size={17} aria-hidden="true" />
       </Link>
     </li>
   );
@@ -124,7 +130,7 @@ export function BookingList({ bookings, today }: { bookings: BookingListEntry[];
       ) : (
         <>
           <div className="q-bookings-columns" aria-hidden="true">
-            <span>Client</span><span>Occasion</span><span>Schedule</span>
+            <span>Client</span><span>Occasion</span><span>Status</span><span>Schedule</span>
           </div>
           {Array.from(groups.entries(), ([key, group]) => (
             <section className="q-bookings-month" key={key} aria-labelledby={`bookings-${key}`}>

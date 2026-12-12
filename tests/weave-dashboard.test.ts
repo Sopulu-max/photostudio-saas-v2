@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  daysSince, outstanding, sayNotHandedOver, sayNotSent,
+  buildWorkQueue, daysSince, outstanding, sayNotHandedOver, sayNotSent,
   sayShortOfPromise, sayStanding, sayUnanswered, sayWaiting, scheduleThrough,
   type Dashboard,
 } from '@/weave/dashboard/shape';
@@ -112,5 +112,41 @@ describe('the line under the title', () => {
   it('leads with what is outstanding', () => {
     expect(sayStanding({ ...empty, unanswered: [asked('2026-11-20')] }, 0))
       .toBe('1 item outstanding');
+  });
+});
+
+describe('action queue builder', () => {
+  it('combines requests, unstaffed shoots, unscheduled bookings, galleries, and orders with honest progress', () => {
+    const items = buildWorkQueue(
+      {
+        unanswered: [asked('2026-11-20')],
+        unscheduled: [{ id: 'b2', clientName: 'Chidi', occasion: 'Portraits' }],
+        notHandedOver: [{ bookingId: 'b1', clientName: 'Ada', galleryId: 'g1', galleryName: "Ada's gallery", have: 12 }],
+        shortOfPromise: [{ bookingId: 'b3', galleryId: 'g2', name: 'Wedding', have: 10, promised: 40 }],
+        notSent: [{ id: 'o1', clientName: 'Bisi', paidAt: '2026-11-21T08:00:00Z' }],
+        unpaidOrders: [{ id: 'o2', clientName: 'Tunde', placedAt: '2026-11-25T08:00:00Z' }],
+      },
+      [{ id: 's1', on: '2026-11-26', at: '10:00:00', occasion: 'Ceremony', clientName: 'Kemi', crew: [], needsCrew: true }],
+      NOW,
+    );
+
+    expect(items.map((item) => item.statusLabel)).toEqual([
+      'Request',
+      'No crew',
+      'No date set',
+      'Unshared',
+      'Short of promise',
+      'To fulfil',
+      'Unpaid',
+    ]);
+    expect(items.find((item) => item.id === 'short:g2')).toMatchObject({
+      tone: 'warn',
+      progress: { current: 10, target: 40 },
+      href: '/galleries/g2',
+    });
+    expect(items.find((item) => item.id === 'crew:s1')).toMatchObject({
+      tone: 'warn',
+      href: '/bookings/s1',
+    });
   });
 });

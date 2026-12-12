@@ -161,3 +161,126 @@ export function sayStanding(d: Dashboard, unstaffed: number | null): string {
   const n = outstanding(d, unstaffed);
   return n === 0 ? 'Nothing outstanding' : `${count(n, 'item', 'items')} outstanding`;
 }
+
+export type WorkQueueCategory = 'request' | 'schedule' | 'crew' | 'gallery' | 'order';
+
+export type WorkQueueItem = {
+  id: string;
+  category: WorkQueueCategory;
+  title: string;
+  detail: string;
+  statusLabel: string;
+  tone: 'neutral' | 'warn';
+  progress: { current: number; target: number } | null;
+  age: string;
+  href: string;
+};
+
+/** Build an ordered, actionable queue from the dashboard's live readings. */
+export function buildWorkQueue(
+  dashboard: Dashboard & { unpaidOrders?: { id: string; clientName: string | null; placedAt: string }[] },
+  shoots: ScheduledShoot[] | null,
+  today: Date,
+): WorkQueueItem[] {
+  const items: WorkQueueItem[] = [];
+
+  for (const r of dashboard.unanswered) {
+    items.push({
+      id: `request:${r.id}`,
+      category: 'request',
+      title: r.clientName ?? 'Enquiry',
+      detail: r.wants ?? 'Booking request',
+      statusLabel: 'Request',
+      tone: daysSince(r.requestedAt, today) >= 2 ? 'warn' : 'neutral',
+      progress: null,
+      age: sayWaiting(r.requestedAt, today),
+      href: `/bookings/requests#request-${r.id}`,
+    });
+  }
+
+  for (const s of staffingGaps(shoots ?? [])) {
+    items.push({
+      id: `crew:${s.id}`,
+      category: 'crew',
+      title: s.occasion ?? s.clientName ?? 'Scheduled shoot',
+      detail: s.occasion && s.clientName ? s.clientName : 'Crew unassigned',
+      statusLabel: 'No crew',
+      tone: 'warn',
+      progress: null,
+      age: s.on,
+      href: `/bookings/${s.id}`,
+    });
+  }
+
+  for (const b of dashboard.unscheduled) {
+    items.push({
+      id: `schedule:${b.id}`,
+      category: 'schedule',
+      title: b.occasion ?? b.clientName ?? 'Booking',
+      detail: b.occasion && b.clientName ? b.clientName : 'Accepted, awaiting date',
+      statusLabel: 'No date set',
+      tone: 'neutral',
+      progress: null,
+      age: 'Undated',
+      href: `/bookings/${b.id}`,
+    });
+  }
+
+  for (const g of dashboard.notHandedOver) {
+    items.push({
+      id: `unshared:${g.galleryId}`,
+      category: 'gallery',
+      title: g.galleryName,
+      detail: `${g.have} ${g.have === 1 ? 'file' : 'files'} ready${g.clientName ? ` · ${g.clientName}` : ''}`,
+      statusLabel: 'Unshared',
+      tone: 'neutral',
+      progress: { current: 0, target: 1 },
+      age: 'Ready',
+      href: `/galleries/${g.galleryId}`,
+    });
+  }
+
+  for (const g of dashboard.shortOfPromise) {
+    items.push({
+      id: `short:${g.galleryId}`,
+      category: 'gallery',
+      title: g.name,
+      detail: `${g.have} of ${g.promised} delivered`,
+      statusLabel: 'Short of promise',
+      tone: 'warn',
+      progress: { current: g.have, target: g.promised },
+      age: `${g.promised - g.have} owed`,
+      href: `/galleries/${g.galleryId}`,
+    });
+  }
+
+  for (const o of dashboard.notSent) {
+    items.push({
+      id: `order-paid:${o.id}`,
+      category: 'order',
+      title: o.clientName ?? 'Gallery order',
+      detail: 'Paid, awaiting fulfilment',
+      statusLabel: 'To fulfil',
+      tone: daysSince(o.paidAt, today) >= 3 ? 'warn' : 'neutral',
+      progress: { current: 1, target: 2 },
+      age: sayWaiting(o.paidAt, today),
+      href: `/orders#order-${o.id}`,
+    });
+  }
+
+  for (const o of dashboard.unpaidOrders ?? []) {
+    items.push({
+      id: `order-unpaid:${o.id}`,
+      category: 'order',
+      title: o.clientName ?? 'Gallery order',
+      detail: 'Placed, payment unrecorded',
+      statusLabel: 'Unpaid',
+      tone: 'neutral',
+      progress: { current: 0, target: 2 },
+      age: sayWaiting(o.placedAt, today),
+      href: `/orders#order-${o.id}`,
+    });
+  }
+
+  return items;
+}

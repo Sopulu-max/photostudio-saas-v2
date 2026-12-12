@@ -2,8 +2,8 @@
 
 import { useState, useTransition } from 'react';
 import { SuggestedText } from '@/components/SuggestedText';
-import { amendBooking, moveBooking, type BookingDetail } from '@/weave/bookings/actions';
-import { COLUMNS } from '@/weave/bookings/shape';
+import { amendBooking, type BookingDetail } from '@/weave/bookings/actions';
+import { BookingStagePicker } from '../BookingStagePicker';
 
 /**
  * Changing what a booking says, in place.
@@ -48,17 +48,6 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
         });
       } catch (err) {
         setProblem(err instanceof Error ? err.message : 'Could not save that');
-      }
-    });
-  };
-
-  const move = (turn: string) => {
-    setProblem(null);
-    start(async () => {
-      try {
-        await moveBooking({ bookingId: booking.id, turn: turn as BookingDetail['turn'] });
-      } catch (err) {
-        setProblem(err instanceof Error ? err.message : 'Could not move that booking');
       }
     });
   };
@@ -113,20 +102,7 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
         />
       </div>
 
-      <div className="q-field">
-        <label className="q-label" htmlFor="turn">Status</label>
-        <select
-          className="q-input q-input-sm"
-          id="turn"
-          value={booking.turn}
-          onChange={(e) => move(e.target.value)}
-          disabled={working}
-        >
-          {COLUMNS.map((c) => (
-            <option key={c.turn} value={c.turn}>{c.heading}</option>
-          ))}
-        </select>
-      </div>
+      <BookingStagePicker bookingId={booking.id} stage={booking.stage} />
 
       <div className="q-row q-row-between">
         <span className="q-meta">

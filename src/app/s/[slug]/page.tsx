@@ -6,6 +6,8 @@ import { mediaOnOffer } from '@/weave/packages/media';
 import { catalogueOf, elementsOf } from '@/weave/packages/promised';
 import { BookingForm } from './BookingForm';
 import { PackageCards } from './PackageCards';
+import Link from 'next/link';
+import { publicStoreForSlug } from '@/weave/store/actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +40,7 @@ export default async function StudioFrontPage({ params }: {
   if (!studio) notFound();
 
   // Only what the studio has actually chosen to offer.
-  const offered = await packagesOffered(slug);
+  const [offered, printStore] = await Promise.all([packagesOffered(slug), publicStoreForSlug(slug)]);
   /* Scoped by the studio we just resolved, because nobody is signed in here. */
   const packageIds = offered.map((p) => p.id);
   const [media, elements, catalogue] = await Promise.all([
@@ -50,7 +52,10 @@ export default async function StudioFrontPage({ params }: {
   return (
     <main className="q-auth">
       <div className="q-auth-card q-auth-card-front">
-        <span className="q-auth-mark">{studio.name}</span>
+        <header className="q-front-masthead">
+          <span className="q-auth-mark">{studio.name}</span>
+          {printStore && <Link href={`/s/${studio.slug}/store`} className="q-btn q-btn-secondary q-btn-sm">Print Store</Link>}
+        </header>
         {/*
           * The work first. A studio's page should open with what they make,
           * not with a form; the form is how somebody responds to the work.

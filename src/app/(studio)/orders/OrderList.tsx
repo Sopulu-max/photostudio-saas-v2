@@ -42,6 +42,7 @@ export function OrderList({ orders }: { orders: Order[] }) {
             <header className="q-receipt-head">
               <div className="q-receipt-who">
                 <strong className="q-receipt-name">{o.who ?? 'Unnamed'}</strong>
+                {o.email && <a className="q-meta-sm" href={`mailto:${o.email}`}>{o.email}</a>}
                 <span className="q-meta-sm">
                   {new Date(o.placedAt).toLocaleString('en-GB', {
                     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
@@ -59,7 +60,8 @@ export function OrderList({ orders }: { orders: Order[] }) {
                   <span className="q-ware-name">
                     {l.quantity > 1 ? `${l.quantity} × ` : ''}{l.name}
                     {l.variantName && <span className="q-meta"> · {l.variantName}</span>}
-                    {l.fileName && <span className="q-meta"> &middot; {l.fileName}</span>}
+                    {l.fileName && <span className="q-meta"> · {l.fileName}</span>}
+                    {l.fileUrl && <> <a className="q-plain-link" href={l.fileUrl} target="_blank" rel="noreferrer">Open image</a></>}
                   </span>
                   <span className="q-ware-rule" aria-hidden="true" />
                   <span className="q-num q-ware-price">

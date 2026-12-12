@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import {
-  addPriceList, addProduct, addProductVariant, removeProduct, removeProductVariant,
+  addPriceList, addProduct, addProductVariant, removeProduct, removeProductVariant, setPublicPriceList,
 } from '@/weave/store/actions';
 import { Reveal } from '@/components/Reveal';
 import { categoryLabel, type Deliverable } from '@/weave/deliverables/shape';
@@ -32,7 +32,18 @@ export function PriceLists({ lists, catalogue }: { lists: PriceList[]; catalogue
     <div className="q-stack q-stack-lg">
       {lists.map((list) => (
         <section key={list.id} className="q-stack q-stack-sm">
-          <h2 className="q-list-name">{list.name}</h2>
+          <header className="q-public-list-head">
+            <h2 className="q-list-name">{list.name}</h2>
+            {list.isDefault ? <div className="q-row q-row-sm"><span className="q-meta">Public store catalogue</span>
+              <button type="button" className="q-btn q-btn-ghost q-btn-xs" disabled={working}
+                onClick={() => run(() => setPublicPriceList({ priceListId: null }))}>Remove from public store</button>
+            </div> : (
+              <button type="button" className="q-btn q-btn-secondary q-btn-xs" disabled={working}
+                onClick={() => run(() => setPublicPriceList({ priceListId: list.id }))}>
+                Make public store catalogue
+              </button>
+            )}
+          </header>
 
           {list.products.length === 0 ? (
             <p className="q-empty">No products on this list.</p>
