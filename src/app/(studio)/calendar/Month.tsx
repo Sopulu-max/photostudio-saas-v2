@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { sayKind, type Entry } from '@/weave/calendar/shape';
+import { sayStage } from '@/weave/bookings/shape';
 
 /**
  * The month, as a studio holds it.
@@ -62,6 +63,7 @@ export function Month({ weeks, month, today, entries }: {
                     key={`${entry.kind}-${entry.href}-${i}`}
                     href={entry.href}
                     className={entry.kind === 'shoot' ? 'q-cal-item' : 'q-cal-item q-cal-owed'}
+                    data-status={entry.status ?? undefined}
                     /* What kind of engagement it is, for anybody who hovers
                      * or is reading it aloud. The line itself stays short. */
                     title={`${sayKind(entry.kind)} · ${entry.what}`}
@@ -71,6 +73,9 @@ export function Month({ weeks, month, today, entries }: {
                       {/* The studio's own words, exactly as typed. */}
                       {entry.who ?? entry.what}
                     </span>
+                    {entry.status && (
+                      <span className="q-cal-status">{sayStage(entry.status)}</span>
+                    )}
                   </Link>
                 ))}
               </div>

@@ -1,3 +1,5 @@
+import type { BookingStage } from '@/weave/bookings/shape';
+
 /**
  * The month a studio holds in its head.
  *
@@ -33,6 +35,12 @@ export type Entry = {
   /** The studio's own words, shown exactly as typed. */
   what: string;
   who: string | null;
+  /**
+   * Booking status, on lines that are bookings — a shoot, its occasion, a day
+   * asked for. Null on every other line: a gallery closing has no status, and
+   * inventing one would be a second reading of nothing.
+   */
+  status: BookingStage | null;
   crew: string[];
   href: string;
 };

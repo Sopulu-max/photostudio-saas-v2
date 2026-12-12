@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   daysOf, isView, rangeOf, saySpan, step, titleOf, weeksOf, type Entry,
 } from '@/weave/calendar/shape';
+import { sayStage } from '@/weave/bookings/shape';
 
 /**
  * Three ways of looking at one set of dates.
@@ -12,7 +13,7 @@ import {
  */
 const entry = (over: Partial<Entry> = {}): Entry => ({
   kind: 'shoot', on: '2026-12-13', at: null, what: 'Wedding',
-  who: 'Adaeze Okafor', crew: [], href: '/bookings/x', ...over,
+  who: 'Adaeze Okafor', status: null, crew: [], href: '/bookings/x', ...over,
 });
 
 describe('which view', () => {
@@ -115,5 +116,26 @@ describe('the days a span covers', () => {
 
   it('pads a month into whole weeks of seven', () => {
     for (const week of weeksOf(2026, 11)) expect(week).toHaveLength(7);
+  });
+});
+
+describe('booking status on a calendar line', () => {
+  /*
+   * The word the calendar shows is the picker's word, read out of the one
+   * list both share — a second spelling of the stages would drift from the
+   * Status control the studio sets them with.
+   */
+  it('says each stage as the picker says it', () => {
+    expect(sayStage('enquiry')).toBe('Enquiry');
+    expect(sayStage('booked')).toBe('Booked');
+    expect(sayStage('selected')).toBe('Selected');
+    expect(sayStage('editing')).toBe('Editing');
+    expect(sayStage('completed')).toBe('Completed');
+    expect(sayStage('delivered')).toBe('Delivered');
+  });
+
+  it('carries a status only on booking lines', () => {
+    expect(entry({ status: 'editing' }).status).toBe('editing');
+    expect(entry({ kind: 'closes' }).status).toBeNull();
   });
 });

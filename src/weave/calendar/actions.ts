@@ -2,6 +2,7 @@
 
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
+import type { BookingStage } from '@/weave/bookings/shape';
 import type { Entry } from './shape';
 
 /**
@@ -38,9 +39,11 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
 
   const [shoots, asked, selects, submissions, closing, codes, followUps] =
     await Promise.all([
-      /* The work itself, and the occasion it is for. */
+      /* The work itself, and the occasion it is for. Stage rides along: a
+         booking line on a calendar that does not say its status sends the
+         studio to the booking to learn the one thing it came to check. */
       db.from('bookings')
-        .select('id, occasion, occasion_on, scheduled_for, at, '
+        .select('id, occasion, occasion_on, scheduled_for, at, stage, '
           + 'client:people(name), crew:crew(person:people(name))')
         .eq('studio_id', studio)
         .or(`and(scheduled_for.gte.${from},scheduled_for.lte.${to}),`
@@ -48,7 +51,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
 
       /* A day somebody has asked the studio to hold, and nobody has answered. */
       db.from('bookings')
-        .select('id, occasion, asked_for, client:people(name)')
+        .select('id, occasion, asked_for, stage, client:people(name)')
         .eq('studio_id', studio)
         .not('requested_at', 'is', null)
         .is('accepted_at', null).is('declined_at', null)
@@ -93,6 +96,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
   for (const row of (shoots.data ?? []) as unknown as {
     id: string; occasion: string | null;
     occasion_on: string | null; scheduled_for: string | null; at: string | null;
+    stage: BookingStage;
     client: { name: string } | null;
     crew: { person: { name: string } | null }[];
   }[]) {
@@ -108,6 +112,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
         at: row.at,
         what: row.occasion ?? 'Booking',
         who: who_,
+        status: row.stage,
         crew,
         href: `/bookings/${row.id}`,
       });
@@ -126,6 +131,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
         at: null,
         what: row.occasion ?? 'The occasion',
         who: who_,
+        status: row.stage,
         crew: [],
         href: `/bookings/${row.id}`,
       });
@@ -133,7 +139,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
   }
 
   for (const row of (asked.data ?? []) as unknown as {
-    id: string; occasion: string | null; asked_for: string;
+    id: string; occasion: string | null; asked_for: string; stage: BookingStage;
     client: { name: string } | null;
   }[]) {
     entries.push({
@@ -142,6 +148,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
       at: null,
       what: row.occasion ?? 'Asked for',
       who: row.client?.name ?? null,
+      status: row.stage,
       crew: [],
       href: `/bookings/${row.id}`,
     });
@@ -157,6 +164,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
       at: null,
       what: row.name,
       who: row.gallery?.name ?? null,
+      status: null,
       crew: [],
       href: row.gallery ? `/galleries/${row.gallery.id}` : '/galleries',
     });
@@ -172,6 +180,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
       at: null,
       what: row.title,
       who: row.gallery?.name ?? null,
+      status: null,
       crew: [],
       href: row.gallery ? `/galleries/${row.gallery.id}` : '/galleries',
     });
@@ -186,6 +195,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
       at: null,
       what: row.name,
       who: null,
+      status: null,
       crew: [],
       href: `/galleries/${row.id}`,
     });
@@ -201,6 +211,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
       /* The studio's own code, exactly as minted. */
       what: row.code,
       who: null,
+      status: null,
       crew: [],
       href: '/automations',
     });
@@ -217,6 +228,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
       at: null,
       what: row.gallery?.name ?? 'Follow-up',
       who: row.person?.name ?? null,
+      status: null,
       crew: [],
       href: '/automations',
     });

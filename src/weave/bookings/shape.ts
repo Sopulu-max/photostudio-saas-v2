@@ -29,6 +29,11 @@ export const BOOKING_STAGES: { value: BookingStage; label: string }[] = [
   { value: 'delivered', label: 'Delivered' },
 ];
 
+/** A stage, in the words the picker shows. One mapping, wherever a stage is read. */
+export function sayStage(stage: BookingStage): string {
+  return BOOKING_STAGES.find((s) => s.value === stage)?.label ?? stage;
+}
+
 export const MAX_PACKAGE_QUANTITY = 2_147_483_647;
 
 export type PackageQuantity = { packageId: string; quantity: number };

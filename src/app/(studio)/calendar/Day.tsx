@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { sayKind, type Entry } from '@/weave/calendar/shape';
+import { sayStage } from '@/weave/bookings/shape';
 
 /**
  * One day, in full.
@@ -35,6 +36,7 @@ export function Day({ day, entries }: { day: string; entries: Entry[] }) {
         <strong className="q-strong">{entry.who ?? entry.what}</strong>
         <span className="q-meta">
           {sayKind(entry.kind)}
+          {entry.status ? ` · Status: ${sayStage(entry.status)}` : ''}
           {entry.who && entry.what !== entry.who ? ` · ${entry.what}` : ''}
         </span>
         {entry.crew.length > 0 && (

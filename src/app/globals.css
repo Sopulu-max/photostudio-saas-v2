@@ -2812,6 +2812,11 @@ select.q-input:disabled { cursor: default; }
 }
 /* The studio's own words, whole: never truncated, so they wrap instead. */
 .q-cal-who { font-size: 0.78rem; color: var(--ink); overflow-wrap: anywhere; }
+/* Booking status on a calendar line: the picker's word, kept on one line so
+   the name beside it is the thing that wraps. Enquiry sits quieter, as it
+   does in the picker. */
+.q-cal-status { flex: none; font-size: 0.68rem; font-weight: 600; color: var(--ink-dim); }
+.q-cal-item[data-status="enquiry"] .q-cal-status { color: var(--ink-faint); font-weight: 400; }
 .q-cal-done { opacity: 0.5; }
 .q-cal-unmarked { box-shadow: inset 2px 0 0 var(--warn); }
 /* One person, two places. The only alarm this grid raises. */
