@@ -5,6 +5,8 @@ import { InvoicePaymentHistory } from '@/components/InvoicePaymentHistory';
 import { PackageLines } from '@/components/PackageLines';
 import { bookingInvoiceDetails } from '@/weave/payments/queries';
 import { invoiceBalance } from '@/weave/payments/shape';
+import { money } from '@/weave/store/shape';
+import { InvoiceStatusTag } from '../InvoiceStatusTag';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,8 +22,15 @@ export default async function PaymentDetailsPage({ params }: {
   const invoice = await bookingInvoiceDetails(Number(number));
   if (!invoice) notFound();
 
-  const { status } = invoiceBalance(invoice);
+  const { balance } = invoiceBalance(invoice);
   const invoicePath = `/invoice/${invoice.shareToken}`;
+
+  const readings = [
+    { label: 'Total', value: money(invoice.totalMinor, invoice.currency) },
+    { label: 'Received', value: money(invoice.receivedMinor, invoice.currency) },
+    { label: 'Due', value: balance > 0 ? money(balance, invoice.currency) : '—' },
+    { label: 'Issued', value: day.format(new Date(invoice.issuedAt)) },
+  ];
 
   return (
     <div className="q-page q-page-narrow">
@@ -31,13 +40,23 @@ export default async function PaymentDetailsPage({ params }: {
           <h1 className="q-page-title">Invoice {invoice.number}</h1>
           <p className="q-page-subtitle q-invoice-text">{invoice.clientName ?? 'No client name'}</p>
           <p className="q-meta">
-            <time dateTime={invoice.issuedAt}>{day.format(new Date(invoice.issuedAt))}</time> · {invoice.currency} · {status}
+            <time dateTime={invoice.issuedAt}>{day.format(new Date(invoice.issuedAt))}</time> · {invoice.currency} ·{' '}
+            <InvoiceStatusTag invoice={invoice} />
           </p>
         </div>
         <Link className="q-btn q-btn-secondary q-btn-sm" href={`/bookings/${invoice.bookingId}#booking-payments`}>
           Manage booking payments
         </Link>
       </header>
+
+      <dl className="q-dash-readings q-payment-detail-readings">
+        {readings.map((reading) => (
+          <div key={reading.label} className="q-dash-reading">
+            <dt>{reading.label}</dt>
+            <dd>{reading.value}</dd>
+          </div>
+        ))}
+      </dl>
 
       <div className="q-stack q-stack-md">
         <section className="q-card q-stack q-stack-sm">

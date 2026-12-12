@@ -66,37 +66,6 @@ function studioInvoice(row: StudioInvoiceRow): BookingInvoice {
   };
 }
 
-export async function bookingInvoicesPage(before: number | null): Promise<{
-  invoices: InvoiceSummary[];
-  nextBefore: number | null;
-} | null> {
-  const who = await whoIsAsking();
-  if (!who) return null;
-
-  const pageSize = 30;
-  const query = db.from('booking_invoices')
-    .select(SUMMARY + ', booking_id')
-    .eq('studio_id', who.studioId)
-    .order('number', { ascending: false })
-    .limit(pageSize + 1);
-  if (before !== null) query.lt('number', before);
-
-  const { data, error } = await query;
-  if (error) {
-    console.error('Payments list unavailable:', error.code);
-    return null;
-  }
-
-  const rows = (data ?? []) as unknown as (SummaryRow & { booking_id: string })[];
-  const invoices = rows.slice(0, pageSize).map((row) => ({
-    ...summary(row), bookingId: row.booking_id,
-  }));
-  return {
-    invoices,
-    nextBefore: rows.length > pageSize ? rows[pageSize - 1].number : null,
-  };
-}
-
 /** Read every matching row, including studios beyond the API's per-request row limit. */
 async function readPaymentPages<Row>(read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>) {
   const rows: Row[] = [];
@@ -107,6 +76,55 @@ async function readPaymentPages<Row>(read: (from: number, to: number) => Promise
     const page = (data ?? []) as Row[];
     rows.push(...page);
     if (page.length < pageSize) return rows;
+  }
+}
+
+export type PaymentsRegisterData = {
+  invoices: InvoiceSummary[];
+  /** Receipts recorded this month, by currency. */
+  receivedThisMonth: { currency: string; amount: number }[];
+};
+
+/**
+ * Every invoice the studio has issued, with this month's receipts beside them.
+ *
+ * The register filters and sorts client-side, as the bookings register does,
+ * so the whole set is read here — through the paged reader above, which is
+ * what studios beyond the API's row limit already rely on for the overview.
+ */
+export async function paymentsRegister(today: string): Promise<PaymentsRegisterData | null> {
+  const who = await whoIsAsking();
+  if (!who) return null;
+  const startOfMonth = `${today.slice(0, 7)}-01`;
+
+  try {
+    const [rows, receipts] = await Promise.all([
+      readPaymentPages<SummaryRow & { booking_id: string }>((from, to) => db.from('booking_invoices')
+        .select(SUMMARY + ', booking_id')
+        .eq('studio_id', who.studioId)
+        .order('number', { ascending: true }).range(from, to)),
+      readPaymentPages<{ amount_minor: number; invoice: { currency: string; voided_at: string | null } }>((from, to) => db.from('booking_payments')
+        .select('amount_minor, invoice:booking_invoices!inner(currency, voided_at)')
+        .eq('studio_id', who.studioId).eq('invoice.studio_id', who.studioId)
+        .is('voided_at', null).is('invoice.voided_at', null)
+        .gte('received_on', startOfMonth).lte('received_on', today)
+        .order('id').range(from, to)),
+    ]);
+
+    const received = new Map<string, number>();
+    for (const receipt of receipts) {
+      if (!receipt.invoice) continue;
+      received.set(receipt.invoice.currency, (received.get(receipt.invoice.currency) ?? 0) + receipt.amount_minor);
+    }
+
+    return {
+      invoices: rows.map((row) => ({ ...summary(row), bookingId: row.booking_id })),
+      receivedThisMonth: Array.from(received, ([currency, amount]) => ({ currency, amount }))
+        .sort((a, b) => a.currency.localeCompare(b.currency)),
+    };
+  } catch (error) {
+    console.error('Payments register unavailable:', error);
+    return null;
   }
 }
 

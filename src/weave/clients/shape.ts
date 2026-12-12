@@ -48,6 +48,35 @@ function on(date: string): string {
   });
 }
 
+/**
+ * Where a client stands, as a key the register can filter and group by.
+ *
+ * The same precedence `sayClient` speaks in prose — an answer owed first,
+ * then work ahead, then work behind, then agreed work with no day, then
+ * nothing at all — cut into the five cases a filter and a board column need.
+ */
+export type ClientStanding = 'waiting' | 'upcoming' | 'undated' | 'previous' | 'none';
+
+export const CLIENT_STANDINGS: { value: ClientStanding; label: string }[] = [
+  { value: 'waiting', label: 'Awaiting an answer' },
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'undated', label: 'No date set' },
+  { value: 'previous', label: 'Earlier' },
+  { value: 'none', label: 'No bookings' },
+];
+
+export function standingOf(client: Client): ClientStanding {
+  if (client.waiting > 0) return 'waiting';
+  if (client.next) return 'upcoming';
+  if (client.bookings > 0 && !client.last) return 'undated';
+  if (client.last) return 'previous';
+  return 'none';
+}
+
+export function sayClientStanding(standing: ClientStanding): string {
+  return CLIENT_STANDINGS.find((s) => s.value === standing)?.label ?? standing;
+}
+
 export function sayClient(client: Client): string {
   if (client.waiting > 0) {
     return client.waiting === 1

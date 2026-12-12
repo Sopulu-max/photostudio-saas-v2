@@ -108,4 +108,36 @@ export function invoiceBalance(invoice: Pick<InvoiceTerms, 'totalMinor' | 'depos
   return { balance, depositDue, status };
 }
 
+/**
+ * Where an invoice stands, as a key the register can filter and colour by.
+ *
+ * Derived from the amounts every time — there is no status column to rot —
+ * and labelled in one mapping, as booking stages are.
+ */
+export type InvoiceStatus = 'unpaid' | 'deposit' | 'balance' | 'paid' | 'voided';
+
+export const INVOICE_STATUSES: { value: InvoiceStatus; label: string }[] = [
+  { value: 'unpaid', label: 'Unpaid' },
+  { value: 'deposit', label: 'Deposit outstanding' },
+  { value: 'balance', label: 'Balance outstanding' },
+  { value: 'paid', label: 'Paid in full' },
+  { value: 'voided', label: 'Voided' },
+];
+
+export function invoiceStatusKey(
+  invoice: Pick<InvoiceTerms, 'totalMinor' | 'depositMinor' | 'receivedMinor' | 'voidedAt'>,
+): InvoiceStatus {
+  switch (invoiceBalance(invoice).status) {
+    case 'Paid in full': return 'paid';
+    case 'Deposit outstanding': return 'deposit';
+    case 'Balance outstanding': return 'balance';
+    case 'Voided': return 'voided';
+    default: return 'unpaid';
+  }
+}
+
+export function sayInvoiceStatus(status: InvoiceStatus): string {
+  return INVOICE_STATUSES.find((s) => s.value === status)?.label ?? status;
+}
+
 export const INVOICE_TOKEN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;

@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
-  duplicatesOf, sayClient, sayClients, sayDuplicates, type Client,
+  duplicatesOf, sayClient, sayClientStanding, sayClients, sayDuplicates, standingOf,
+  type Client,
 } from '@/weave/clients/shape';
+import {
+  applyClientsFilters, facetCounts, filterClients, groupByLetter,
+  hasActiveFilters, matchesSearch, type ClientsFilters,
+} from '@/weave/clients/register';
 
 /**
  * The clients, as the studio reads them.
@@ -82,6 +87,75 @@ describe('the client list, said as the studio', () => {
 
   it('reads one client as the ordinary beginning, not a deficiency', () => {
     expect(sayClients([client()])).toBe('1 client.');
+  });
+});
+
+describe('where a client stands, as a key', () => {
+  /* The same precedence sayClient speaks, cut for filters and columns. */
+  it('leads with an answer owed', () => {
+    expect(standingOf(client({ waiting: 1, next: '2027-07-04' }))).toBe('waiting');
+    expect(sayClientStanding('waiting')).toBe('Awaiting an answer');
+  });
+
+  it('then work ahead, then agreed work with no day, then the past', () => {
+    expect(standingOf(client({ next: '2027-07-04', last: '2026-01-01' }))).toBe('upcoming');
+    expect(standingOf(client({ bookings: 2 }))).toBe('undated');
+    expect(standingOf(client({ bookings: 2, last: '2026-01-01' }))).toBe('previous');
+    expect(standingOf(client({ bookings: 0 }))).toBe('none');
+  });
+});
+
+describe('the clients register', () => {
+  const filters = (over: Partial<ClientsFilters> = {}): ClientsFilters => ({
+    awaitingOnly: false, missingPhone: false, missingEmail: false, query: '', sort: 'name', ...over,
+  });
+
+  const rows = [
+    client({ id: 'a', name: 'Ada Okafor', email: 'ada@example.com', phone: '0801', waiting: 1 }),
+    client({ id: 'b', name: 'Bisi Ade', next: '2027-01-10', bookings: 2, spent: 5000 }),
+    client({ id: 'c', name: 'Chidi Obi', bookings: 3, spent: 9000, phone: '0803' }),
+    client({ id: 'd', name: 'Dara Musa', last: '2026-06-01', bookings: 1, email: 'dara@example.com' }),
+  ];
+
+  it('searches name, email and the standing words', () => {
+    expect(matchesSearch(rows[0], 'ada@example')).toBe(true);
+    expect(matchesSearch(rows[0], 'awaiting')).toBe(true);
+    expect(matchesSearch(rows[1], 'next shoot')).toBe(true);
+    expect(matchesSearch(rows[1], 'ada')).toBe(false);
+  });
+
+  it('composes the contact facets', () => {
+    const got = filterClients(rows, filters({ awaitingOnly: true, query: 'ada' }));
+    expect(got.map((c) => c.id)).toEqual(['a']);
+    const noPhone = filterClients(rows, filters({ missingPhone: true }));
+    expect(noPhone.map((c) => c.id)).toEqual(['b', 'd']);
+  });
+
+  it('counts each facet with the others applied', () => {
+    const counts = facetCounts(rows, filters({ query: 'obi' }));
+    expect(counts.missingEmail).toBe(1);
+    expect(counts.awaiting).toBe(0);
+    const noPhoneNow = facetCounts(rows, filters({ missingPhone: true }));
+    expect(noPhoneNow.missingPhone).toBe(2);
+  });
+
+  it('sorts by name by default, and by next shoot with undated work last', () => {
+    expect(applyClientsFilters(rows, filters()).map((c) => c.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(applyClientsFilters(rows, filters({ sort: 'next' })).map((c) => c.id)).toEqual(['b', 'a', 'c', 'd']);
+    expect(applyClientsFilters(rows, filters({ sort: 'spent' })).map((c) => c.id)).toEqual(['c', 'b', 'a', 'd']);
+  });
+
+  it('groups by first letter in the order names arrive', () => {
+    const groups = groupByLetter([rows[3], rows[0], rows[1], rows[0]]);
+    expect(groups.map((g) => g.letter)).toEqual(['D', 'A', 'B']);
+    expect(groups[1].clients).toHaveLength(2);
+  });
+
+  it('knows when the clear action earns its place', () => {
+    expect(hasActiveFilters(filters())).toBe(false);
+    expect(hasActiveFilters(filters({ sort: 'spent' }))).toBe(false);
+    expect(hasActiveFilters(filters({ missingPhone: true }))).toBe(true);
+    expect(hasActiveFilters(filters({ awaitingOnly: true }))).toBe(true);
   });
 });
 

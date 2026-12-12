@@ -2,6 +2,7 @@
 
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
+import type { BookingStage } from '@/weave/bookings/shape';
 import type { Client } from './shape';
 
 /**
@@ -146,6 +147,8 @@ export type ClientWork = {
   on: string | null;
   at: string | null;
   standing: 'waiting' | 'declined' | 'agreed';
+  /** Where the booking is in production, read on the row as the coloured tag. */
+  stage: BookingStage;
 };
 
 export async function workFor(id: string): Promise<ClientWork[]> {
@@ -153,7 +156,7 @@ export async function workFor(id: string): Promise<ClientWork[]> {
   if (!who) return [];
 
   const { data, error } = await db.from('bookings')
-    .select('id, wants, occasion, accepted_at, declined_at, requested_at, created_at, scheduled_for, at')
+    .select('id, wants, occasion, accepted_at, declined_at, requested_at, created_at, scheduled_for, at, stage')
     .eq('studio_id', who.studioId)
     .eq('client_id', id)
     .order('created_at', { ascending: false });
@@ -167,7 +170,7 @@ export async function workFor(id: string): Promise<ClientWork[]> {
     id: string; wants: string | null; occasion: string | null;
     accepted_at: string | null;
     declined_at: string | null; requested_at: string | null;
-    scheduled_for: string | null; at: string | null;
+    scheduled_for: string | null; at: string | null; stage: BookingStage;
   }[]).map((row) => ({
     id: row.id,
     wants: row.wants,
@@ -175,5 +178,6 @@ export async function workFor(id: string): Promise<ClientWork[]> {
     on: row.scheduled_for,
     at: row.at,
     standing: row.accepted_at ? 'agreed' : row.declined_at ? 'declined' : 'waiting',
+    stage: row.stage,
   }));
 }

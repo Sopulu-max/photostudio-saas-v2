@@ -1,11 +1,9 @@
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { PersonAvatar } from '@/components/PersonAvatar';
 import { whoIsAsking } from '@/weave/studio';
 import { clients } from '@/weave/clients/actions';
-import { duplicatesOf, sayClient, sayClients, sayDuplicates } from '@/weave/clients/shape';
-import { money } from '@/weave/store/shape';
+import { duplicatesOf, sayClients, sayDuplicates } from '@/weave/clients/shape';
 import { avatarUrls } from '@/weave/people/avatarStorage';
+import { ClientsRegister } from './ClientsRegister';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +17,8 @@ export const dynamic = 'force-dynamic';
  *
  * Nothing on this page is stored. The count of bookings, the next shoot, the
  * last one, what has been spent: every line is a second reading of something
- * the system already records elsewhere.
+ * the system already records elsewhere, read here as a register — by
+ * standing, as a table, and as a board.
  */
 export default async function ClientsPage() {
   const who = await whoIsAsking();
@@ -27,12 +26,17 @@ export default async function ClientsPage() {
 
   const everyone = await clients();
   const faces = await avatarUrls(who.studioId, everyone.map((client) => client.avatarPath));
-  const duplicates = duplicatesOf(everyone);
-  const said = sayDuplicates(duplicates);
+  const faceByClient = Object.fromEntries(
+    everyone.map((client) => [
+      client.id,
+      client.avatarPath ? faces.get(client.avatarPath) ?? null : null,
+    ]),
+  );
+  const said = sayDuplicates(duplicatesOf(everyone));
 
   return (
-    <div className="q-page q-page-narrow">
-      <header className="q-page-header">
+    <div className="q-page q-clients-index">
+      <header className="q-page-header q-clients-heading">
         <div>
           <h1 className="q-page-title">Clients</h1>
           <p className="q-page-subtitle">{sayClients(everyone)}</p>
@@ -48,38 +52,7 @@ export default async function ClientsPage() {
         */}
       {said && <p className="q-clash">{said}</p>}
 
-      {everyone.length === 0 ? (
-        <p className="q-empty">
-          No clients. A client is somebody a booking is for, so the first one
-          arrives with the first booking.
-        </p>
-      ) : (
-        /*
-         * The app's own linked-row shape, not a new one. `q-answered` would
-         * have fitted the geometry and is named for an answered request —
-         * borrowing it here is how a class name stops meaning anything.
-         */
-        <div className="q-stack q-stack-sm">
-          {everyone.map((client) => (
-            <Link
-              className="q-row q-row-between q-row-link"
-              key={client.id}
-              href={`/clients/${client.id}`}
-            >
-              <span className="q-row q-row-sm">
-                <PersonAvatar name={client.name} url={client.avatarPath ? faces.get(client.avatarPath) ?? null : null} />
-                <span className="q-stack q-stack-xs">
-                  <strong className="q-strong">{client.name}</strong>
-                  <span className="q-meta">{sayClient(client)}</span>
-                </span>
-              </span>
-              {client.spent > 0 && (
-                <span className="q-meta">{money(client.spent, client.currency)}</span>
-              )}
-            </Link>
-          ))}
-        </div>
-      )}
+      <ClientsRegister clients={everyone} faces={faceByClient} />
     </div>
   );
 }
