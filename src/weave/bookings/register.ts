@@ -1,0 +1,264 @@
+import {
+  BOOKING_STAGES, sayOccasion, sayStage, sayTurn,
+  type BookingListEntry, type BookingStage, type Turn,
+} from './shape';
+
+/**
+ * The bookings register, read three ways.
+ *
+ * One loaded set of bookings; the agenda, the table and the board are three
+ * readings of it. Everything here is pure — filtering, sorting, grouping and
+ * counting — so the readings can be pinned by tests without a browser, and
+ * the components only draw what these functions hand them.
+ */
+
+export type ScheduleView = 'all' | 'upcoming' | 'unscheduled' | 'past';
+export type ScheduleBucket = 'upcoming' | 'unscheduled' | 'past';
+export type RegisterSort = 'soonest' | 'latest' | 'client' | 'status' | 'recent';
+
+export type RegisterFilters = {
+  schedule: ScheduleView;
+  /** Empty means every stage. */
+  stages: BookingStage[];
+  turn: Turn | 'all';
+  query: string;
+  sort: RegisterSort;
+};
+
+export const SCHEDULE_VIEWS: { value: ScheduleView; label: string }[] = [
+  { value: 'all', label: 'All bookings' },
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'unscheduled', label: 'Unscheduled' },
+  { value: 'past', label: 'Past' },
+];
+
+const monthHeading = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** Where a booking sits against today. Undated is its own bucket, never past. */
+export function scheduleOf(booking: BookingListEntry, today: string): ScheduleBucket {
+  if (!booking.on) return 'unscheduled';
+  return booking.on >= today ? 'upcoming' : 'past';
+}
+
+const sectionRank = (bucket: ScheduleBucket): number =>
+  bucket === 'upcoming' ? 0 : bucket === 'unscheduled' ? 1 : 2;
+
+/** Every term must land somewhere: client, occasion, notes, status word, turn word. */
+export function matchesSearch(booking: BookingListEntry, query: string): boolean {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return true;
+  const haystack = [
+    booking.clientName, booking.occasion, booking.wants,
+    sayStage(booking.stage), booking.stage,
+    sayTurn(booking.turn), booking.turn,
+  ].filter(Boolean).join(' ').toLowerCase();
+  return terms.every((term) => haystack.includes(term));
+}
+
+type Facet = 'schedule' | 'stages' | 'turn';
+
+/**
+ * The bookings the filters allow. `omit` drops one facet, which is how the
+ * counts beside the other facets stay honest: the number beside a stage is
+ * what that stage would hold with every other active filter applied.
+ */
+export function filterBookings(
+  bookings: BookingListEntry[],
+  filters: RegisterFilters,
+  today: string,
+  omit?: Facet,
+): BookingListEntry[] {
+  return bookings.filter((booking) => {
+    if (omit !== 'schedule' && filters.schedule !== 'all' && scheduleOf(booking, today) !== filters.schedule) return false;
+    if (omit !== 'stages' && filters.stages.length > 0 && !filters.stages.includes(booking.stage)) return false;
+    if (omit !== 'turn' && filters.turn !== 'all' && booking.turn !== filters.turn) return false;
+    return matchesSearch(booking, filters.query);
+  });
+}
+
+export function hasActiveFilters(filters: RegisterFilters): boolean {
+  return filters.schedule !== 'all' || filters.stages.length > 0 || filters.turn !== 'all' || filters.query.trim() !== '';
+}
+
+export type FacetCounts = {
+  schedule: Record<ScheduleView, number>;
+  stages: Record<BookingStage, number>;
+  turns: Record<Turn, number>;
+};
+
+export function facetCounts(
+  bookings: BookingListEntry[],
+  filters: RegisterFilters,
+  today: string,
+): FacetCounts {
+  const scheduleBase = filterBookings(bookings, filters, today, 'schedule');
+  const stageBase = filterBookings(bookings, filters, today, 'stages');
+  const turnBase = filterBookings(bookings, filters, today, 'turn');
+
+  const schedule: Record<ScheduleView, number> = {
+    all: scheduleBase.length,
+    upcoming: scheduleBase.filter((b) => scheduleOf(b, today) === 'upcoming').length,
+    unscheduled: scheduleBase.filter((b) => scheduleOf(b, today) === 'unscheduled').length,
+    past: scheduleBase.filter((b) => scheduleOf(b, today) === 'past').length,
+  };
+  const stages = Object.fromEntries(
+    BOOKING_STAGES.map(({ value }) => [value, stageBase.filter((b) => b.stage === value).length]),
+  ) as Record<BookingStage, number>;
+  const turns = Object.fromEntries(
+    (['us', 'them', 'scheduled', 'done'] as Turn[]).map(
+      (value) => [value, turnBase.filter((b) => b.turn === value).length],
+    ),
+  ) as Record<Turn, number>;
+
+  return { schedule, stages, turns };
+}
+
+function compareDay(a: BookingListEntry, b: BookingListEntry, direction: 1 | -1): number {
+  if (a.on === null && b.on === null) return 0;
+  if (a.on === null) return 1;
+  if (b.on === null) return -1;
+  return direction * a.on.localeCompare(b.on);
+}
+
+function compareTime(a: BookingListEntry, b: BookingListEntry, direction: 1 | -1): number {
+  if (a.at === null && b.at === null) return 0;
+  if (a.at === null) return 1;
+  if (b.at === null) return -1;
+  return direction * a.at.localeCompare(b.at);
+}
+
+const stageRank = (stage: BookingStage): number =>
+  BOOKING_STAGES.findIndex((s) => s.value === stage);
+
+/**
+ * One sort, applied wherever rows are ordered. Undated bookings and unset
+ * times fall last in either direction — direction reverses the day, never
+ * promotes an absence to the top.
+ */
+export function compareBookings(a: BookingListEntry, b: BookingListEntry, sort: RegisterSort): number {
+  switch (sort) {
+    case 'latest':
+      return compareDay(a, b, -1) || compareTime(a, b, -1);
+    case 'client':
+      return (a.clientName ?? '').localeCompare(b.clientName ?? '') || compareDay(a, b, 1) || compareTime(a, b, 1);
+    case 'status':
+      return stageRank(a.stage) - stageRank(b.stage) || compareDay(a, b, 1) || compareTime(a, b, 1);
+    case 'recent':
+      return b.createdAt.localeCompare(a.createdAt) || compareDay(a, b, 1) || compareTime(a, b, 1);
+    case 'soonest':
+    default:
+      return compareDay(a, b, 1) || compareTime(a, b, 1);
+  }
+}
+
+/** Plain sorted copy, no section order — what a board column wants. */
+export function sortBy(bookings: BookingListEntry[], sort: RegisterSort): BookingListEntry[] {
+  return [...bookings].sort((a, b) => compareBookings(a, b, sort));
+}
+
+/**
+ * Section order first — upcoming, no date set, past — then the chosen sort
+ * within the section. A sort rearranges the diary; it never drags finished
+ * work to the top of the page. In the past section the day sorts run the
+ * other way: nearest first in either reading, so the work just finished
+ * stays at the head of its section rather than the oldest work.
+ */
+export function orderBookings(
+  bookings: BookingListEntry[],
+  sort: RegisterSort,
+  today: string,
+): BookingListEntry[] {
+  return [...bookings].sort((a, b) => {
+    const bucket = scheduleOf(a, today);
+    const rankDiff = sectionRank(bucket) - sectionRank(scheduleOf(b, today));
+    if (rankDiff !== 0) return rankDiff;
+    const inner: RegisterSort = bucket === 'past' && sort === 'soonest' ? 'latest'
+      : bucket === 'past' && sort === 'latest' ? 'soonest'
+      : sort;
+    return compareBookings(a, b, inner);
+  });
+}
+
+export function applyRegisterFilters(
+  bookings: BookingListEntry[],
+  filters: RegisterFilters,
+  today: string,
+): BookingListEntry[] {
+  return orderBookings(filterBookings(bookings, filters, today), filters.sort, today);
+}
+
+export type AgendaDay = { on: string | null; bookings: BookingListEntry[] };
+export type AgendaMonth = {
+  key: string;
+  label: string;
+  past: boolean;
+  unscheduled: boolean;
+  days: AgendaDay[];
+};
+
+/**
+ * Months holding days holding bookings, in the order the bookings arrive.
+ * The date is stated once per day, in the day's heading; rows below it carry
+ * only their time. Undated bookings form one month of their own.
+ */
+export function groupAgenda(bookings: BookingListEntry[], today: string): AgendaMonth[] {
+  const months = new Map<string, AgendaMonth & { byDay: Map<string, AgendaDay> }>();
+
+  for (const booking of bookings) {
+    const past = !!booking.on && booking.on < today;
+    const monthKey = booking.on ? `${past ? 'past' : 'upcoming'}-${booking.on.slice(0, 7)}` : 'unscheduled';
+    let month = months.get(monthKey);
+    if (!month) {
+      month = {
+        key: monthKey,
+        label: booking.on
+          ? monthHeading.format(new Date(`${booking.on.slice(0, 7)}-01T00:00:00Z`))
+          : 'No date set',
+        past,
+        unscheduled: !booking.on,
+        days: [],
+        byDay: new Map(),
+      };
+      months.set(monthKey, month);
+    }
+
+    const dayKey = booking.on ?? 'none';
+    let day = month.byDay.get(dayKey);
+    if (!day) {
+      day = { on: booking.on, bookings: [] };
+      month.byDay.set(dayKey, day);
+      month.days.push(day);
+    }
+    day.bookings.push(booking);
+  }
+
+  return Array.from(months.values(), (month) => ({
+    key: month.key, label: month.label, past: month.past, unscheduled: month.unscheduled, days: month.days,
+  }));
+}
+
+export type BoardColumn = { stage: BookingStage; label: string; bookings: BookingListEntry[] };
+
+/** The six stages, in production order, each holding its bookings sorted. */
+export function boardColumns(bookings: BookingListEntry[], sort: RegisterSort): BoardColumn[] {
+  const sorted = sortBy(bookings, sort);
+  return BOOKING_STAGES.map(({ value, label }) => ({
+    stage: value,
+    label,
+    bookings: sorted.filter((b) => b.stage === value),
+  }));
+}
+
+/** What the booking is for, with the occasion's own day when it differs from the shoot day. */
+export function occasionText(booking: BookingListEntry): string {
+  return sayOccasion(booking.occasion, booking.occasionOn, booking.on)
+    ?? booking.wants ?? 'No occasion given';
+}
+
+/**
+ * Whose move it is, said only when a move is actually owed. Scheduled work
+ * and finished work are the ordinary case, and the ordinary case is silent.
+ */
+export function turnMarker(booking: BookingListEntry): string | null {
+  return booking.turn === 'us' || booking.turn === 'them' ? sayTurn(booking.turn) : null;
+}

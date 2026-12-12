@@ -1,0 +1,252 @@
+import { describe, it, expect } from 'vitest';
+import { sayTurn, type BookingListEntry } from '@/weave/bookings/shape';
+import {
+  applyRegisterFilters, boardColumns, facetCounts, filterBookings, groupAgenda,
+  hasActiveFilters, matchesSearch, occasionText, orderBookings, scheduleOf, turnMarker,
+  type RegisterFilters,
+} from '@/weave/bookings/register';
+
+/**
+ * The register's readings, pinned without a browser.
+ *
+ * The agenda, table and board are drawings of these functions, so what is
+ * worth pinning is the arithmetic: one date per day, counts composed with
+ * the other facets applied, and sections that a sort cannot drag around.
+ */
+const today = '2026-12-12';
+
+const booking = (over: Partial<BookingListEntry> = {}): BookingListEntry => ({
+  id: 'x', wants: null, clientName: 'Adaeze Okafor', turn: 'scheduled', stage: 'booked',
+  occasion: 'Wedding', occasionOn: null, on: '2026-12-13', at: '10:00:00',
+  avatarUrl: null, createdAt: '2026-12-01T00:00:00Z', ...over,
+});
+
+const filters = (over: Partial<RegisterFilters> = {}): RegisterFilters => ({
+  schedule: 'all', stages: [], turn: 'all', query: '', sort: 'soonest', ...over,
+});
+
+describe('sayTurn', () => {
+  it('names whose move it is in studio words', () => {
+    expect(sayTurn('us')).toBe('Studio');
+    expect(sayTurn('them')).toBe('Client');
+    expect(sayTurn('scheduled')).toBe('Scheduled');
+    expect(sayTurn('done')).toBe('Done');
+  });
+});
+
+describe('scheduleOf', () => {
+  it('puts today with the upcoming', () => {
+    expect(scheduleOf(booking({ on: today }), today)).toBe('upcoming');
+  });
+  it('puts yesterday behind', () => {
+    expect(scheduleOf(booking({ on: '2026-12-11' }), today)).toBe('past');
+  });
+  it('keeps undated apart from both', () => {
+    expect(scheduleOf(booking({ on: null, at: null }), today)).toBe('unscheduled');
+  });
+});
+
+describe('matchesSearch', () => {
+  const b = booking({ stage: 'editing', turn: 'us', wants: 'Retouch the album' });
+
+  it('finds a client word', () => {
+    expect(matchesSearch(b, 'adaeze')).toBe(true);
+  });
+  it('finds the status word', () => {
+    expect(matchesSearch(b, 'editing')).toBe(true);
+  });
+  it('finds the turn word', () => {
+    expect(matchesSearch(b, 'studio')).toBe(true);
+  });
+  it('finds a word in the notes', () => {
+    expect(matchesSearch(b, 'album')).toBe(true);
+  });
+  it('needs every term to land', () => {
+    expect(matchesSearch(b, 'adaeze album')).toBe(true);
+    expect(matchesSearch(b, 'adaeze missing')).toBe(false);
+  });
+  it('an empty query matches everything', () => {
+    expect(matchesSearch(b, '  ')).toBe(true);
+  });
+});
+
+describe('filterBookings', () => {
+  const rows = [
+    booking({ id: 'a', stage: 'booked', turn: 'us', on: '2026-12-20' }),
+    booking({ id: 'b', stage: 'editing', turn: 'them', on: '2026-12-21' }),
+    booking({ id: 'c', stage: 'booked', turn: 'us', on: '2026-12-01' }),
+    booking({ id: 'd', stage: 'selected', turn: 'scheduled', on: null, at: null }),
+  ];
+
+  it('composes schedule, stage, turn and search', () => {
+    const got = filterBookings(rows, filters({ schedule: 'upcoming', stages: ['booked', 'editing'], turn: 'us' }), today);
+    expect(got.map((r) => r.id)).toEqual(['a']);
+  });
+
+  it('an empty stage list means every stage', () => {
+    expect(filterBookings(rows, filters(), today)).toHaveLength(4);
+  });
+
+  it('multiple stages are a set, not a sequence', () => {
+    const got = filterBookings(rows, filters({ stages: ['editing', 'selected'] }), today);
+    expect(got.map((r) => r.id)).toEqual(['b', 'd']);
+  });
+});
+
+describe('facetCounts', () => {
+  const rows = [
+    booking({ id: 'a', stage: 'booked', turn: 'us', on: '2026-12-20' }),
+    booking({ id: 'b', stage: 'editing', turn: 'them', on: '2026-12-21' }),
+    booking({ id: 'c', stage: 'booked', turn: 'us', on: '2026-12-01' }),
+    booking({ id: 'd', stage: 'selected', turn: 'scheduled', on: null, at: null }),
+  ];
+
+  it('counts each facet with the others applied', () => {
+    const counts = facetCounts(rows, filters({ schedule: 'upcoming', turn: 'us' }), today);
+
+    /* Stage counts see schedule + turn: only 'a' is both upcoming and Studio. */
+    expect(counts.stages.booked).toBe(1);
+    expect(counts.stages.editing).toBe(0);
+
+    /* Schedule counts see turn: Studio holds one ahead and one behind. */
+    expect(counts.schedule).toEqual({ all: 2, upcoming: 1, unscheduled: 0, past: 1 });
+
+    /* Turn counts see schedule: upcoming holds one Studio and one Client. */
+    expect(counts.turns.us).toBe(1);
+    expect(counts.turns.them).toBe(1);
+    expect(counts.turns.scheduled).toBe(0);
+    expect(counts.turns.done).toBe(0);
+  });
+
+  it('carries every stage and turn, zero where nothing stands', () => {
+    const counts = facetCounts([], filters(), today);
+    expect(Object.keys(counts.stages)).toHaveLength(6);
+    expect(Object.keys(counts.turns)).toHaveLength(4);
+    expect(counts.schedule.all).toBe(0);
+  });
+});
+
+describe('orderBookings', () => {
+  it('keeps upcoming, undated, past in that order under a client sort', () => {
+    const rows = [
+      booking({ id: 'past-cid', clientName: 'Cid', on: '2026-11-01' }),
+      booking({ id: 'up-zed', clientName: 'Zed', on: '2026-12-20' }),
+      booking({ id: 'undated-bob', clientName: 'Bob', on: null, at: null }),
+      booking({ id: 'up-ann', clientName: 'Ann', on: '2026-12-13' }),
+      booking({ id: 'past-yan', clientName: 'Yan', on: '2026-12-01' }),
+    ];
+    const got = orderBookings(rows, 'client', today).map((r) => r.id);
+    expect(got).toEqual(['up-ann', 'up-zed', 'undated-bob', 'past-cid', 'past-yan']);
+  });
+
+  it('soonest puts the nearest past work first in its section', () => {
+    const rows = [
+      booking({ id: 'old', on: '2026-11-01' }),
+      booking({ id: 'recent', on: '2026-12-10' }),
+      booking({ id: 'next', on: '2026-12-13' }),
+    ];
+    expect(orderBookings(rows, 'soonest', today).map((r) => r.id)).toEqual(['next', 'recent', 'old']);
+  });
+
+  it('soonest orders times within a day, unset time last', () => {
+    const rows = [
+      booking({ id: 'unset', on: '2026-12-13', at: null }),
+      booking({ id: 'late', on: '2026-12-13', at: '15:00:00' }),
+      booking({ id: 'early', on: '2026-12-13', at: '09:00:00' }),
+    ];
+    expect(orderBookings(rows, 'soonest', today).map((r) => r.id)).toEqual(['early', 'late', 'unset']);
+  });
+
+  it('recent orders by when the booking was taken', () => {
+    const rows = [
+      booking({ id: 'older', createdAt: '2026-11-01T00:00:00Z' }),
+      booking({ id: 'newer', createdAt: '2026-12-05T00:00:00Z' }),
+    ];
+    expect(orderBookings(rows, 'recent', today).map((r) => r.id)).toEqual(['newer', 'older']);
+  });
+});
+
+describe('groupAgenda', () => {
+  it('states the date once for a whole day', () => {
+    const rows = [
+      booking({ id: 'a', on: '2026-12-13', at: '09:00:00' }),
+      booking({ id: 'b', on: '2026-12-13', at: '14:00:00' }),
+      booking({ id: 'c', on: '2026-12-14', at: '10:00:00' }),
+    ];
+    const months = groupAgenda(orderBookings(rows, 'soonest', today), today);
+    expect(months).toHaveLength(1);
+    expect(months[0].label).toBe('December 2026');
+    expect(months[0].days.map((d) => d.on)).toEqual(['2026-12-13', '2026-12-14']);
+    expect(months[0].days[0].bookings.map((b) => b.id)).toEqual(['a', 'b']);
+  });
+
+  it('gives undated bookings a month of their own', () => {
+    const rows = [booking({ id: 'a', on: null, at: null })];
+    const months = groupAgenda(rows, today);
+    expect(months[0].unscheduled).toBe(true);
+    expect(months[0].label).toBe('No date set');
+    expect(months[0].days[0].on).toBeNull();
+  });
+
+  it('marks past months as past', () => {
+    const rows = [booking({ id: 'a', on: '2026-11-20' })];
+    expect(groupAgenda(rows, today)[0].past).toBe(true);
+  });
+});
+
+describe('boardColumns', () => {
+  it('holds the six stages in production order, empty ones included', () => {
+    const rows = [
+      booking({ id: 'a', stage: 'editing', on: '2026-12-20' }),
+      booking({ id: 'b', stage: 'editing', on: '2026-12-13' }),
+      booking({ id: 'c', stage: 'delivered', on: '2026-12-01' }),
+    ];
+    const columns = boardColumns(rows, 'soonest');
+    expect(columns.map((c) => c.stage)).toEqual(['enquiry', 'booked', 'selected', 'editing', 'completed', 'delivered']);
+    expect(columns.find((c) => c.stage === 'editing')!.bookings.map((b) => b.id)).toEqual(['b', 'a']);
+    expect(columns.find((c) => c.stage === 'enquiry')!.bookings).toEqual([]);
+  });
+});
+
+describe('occasionText', () => {
+  it('adds the occasion day only when it differs from the shoot day', () => {
+    expect(occasionText(booking({ occasion: 'Wedding', occasionOn: '2026-12-20', on: '2026-12-13' })))
+      .toBe('Wedding, 20 Dec 2026');
+    expect(occasionText(booking({ occasion: 'Wedding', occasionOn: '2026-12-13', on: '2026-12-13' })))
+      .toBe('Wedding');
+  });
+  it('falls back to the notes, then states the absence', () => {
+    expect(occasionText(booking({ occasion: null, wants: 'Family portraits' }))).toBe('Family portraits');
+    expect(occasionText(booking({ occasion: null, wants: null }))).toBe('No occasion given');
+  });
+});
+
+describe('turnMarker', () => {
+  it('speaks only when a move is owed', () => {
+    expect(turnMarker(booking({ turn: 'us' }))).toBe('Studio');
+    expect(turnMarker(booking({ turn: 'them' }))).toBe('Client');
+    expect(turnMarker(booking({ turn: 'scheduled' }))).toBeNull();
+    expect(turnMarker(booking({ turn: 'done' }))).toBeNull();
+  });
+});
+
+describe('hasActiveFilters', () => {
+  it('knows when the clear action earns its place', () => {
+    expect(hasActiveFilters(filters())).toBe(false);
+    expect(hasActiveFilters(filters({ sort: 'client' }))).toBe(false);
+    expect(hasActiveFilters(filters({ stages: ['booked'] }))).toBe(true);
+    expect(hasActiveFilters(filters({ query: 'ada' }))).toBe(true);
+  });
+});
+
+describe('applyRegisterFilters', () => {
+  it('filters then orders as one reading', () => {
+    const rows = [
+      booking({ id: 'a', stage: 'editing', on: '2026-12-20' }),
+      booking({ id: 'b', stage: 'booked', on: '2026-12-13' }),
+      booking({ id: 'c', stage: 'editing', on: '2026-12-15' }),
+    ];
+    const got = applyRegisterFilters(rows, filters({ stages: ['editing'] }), today);
+    expect(got.map((r) => r.id)).toEqual(['c', 'a']);
+  });
+});

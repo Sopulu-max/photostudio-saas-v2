@@ -34,6 +34,18 @@ export function sayStage(stage: BookingStage): string {
   return BOOKING_STAGES.find((s) => s.value === stage)?.label ?? stage;
 }
 
+export const BOOKING_TURNS: { value: Turn; label: string }[] = [
+  { value: 'us', label: 'Studio' },
+  { value: 'them', label: 'Client' },
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'done', label: 'Done' },
+];
+
+/** Whose move it is, in the words a filter and a row use. One mapping, as sayStage. */
+export function sayTurn(turn: Turn): string {
+  return BOOKING_TURNS.find((t) => t.value === turn)?.label ?? turn;
+}
+
 export const MAX_PACKAGE_QUANTITY = 2_147_483_647;
 
 export type PackageQuantity = { packageId: string; quantity: number };
@@ -72,7 +84,11 @@ export type BookingCard = {
   at: string | null;
 };
 
-export type BookingListEntry = BookingCard & { avatarUrl: string | null };
+export type BookingListEntry = BookingCard & {
+  avatarUrl: string | null;
+  /** When the booking was taken. Read only by the register's "recently added" sort. */
+  createdAt: string;
+};
 
 /**
  * When a booking happens, said as a statement.

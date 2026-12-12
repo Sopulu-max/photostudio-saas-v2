@@ -39,7 +39,7 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
    */
   const { data, error } = await db
     .from('bookings')
-    .select('id, wants, turn, stage, occasion, occasion_on, scheduled_for, at, client:people(name, avatar_path)')
+    .select('id, wants, turn, stage, occasion, occasion_on, scheduled_for, at, created_at, client:people(name, avatar_path)')
     .eq('studio_id', who.studioId)
     .eq('client.studio_id', who.studioId)
     .not('accepted_at', 'is', null)
@@ -53,7 +53,7 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
   const rows = (data ?? []) as unknown as {
     id: string; wants: string | null; turn: Turn; stage: BookingStage;
     occasion: string | null; occasion_on: string | null;
-    scheduled_for: string | null; at: string | null;
+    scheduled_for: string | null; at: string | null; created_at: string;
     client: { name: string; avatar_path: string | null } | null;
   }[];
 
@@ -69,6 +69,7 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
     occasionOn: r.occasion_on,
     on: r.scheduled_for,
     at: r.at,
+    createdAt: r.created_at,
   }));
 
   /*

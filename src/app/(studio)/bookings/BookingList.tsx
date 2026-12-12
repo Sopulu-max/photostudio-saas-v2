@@ -1,157 +1,208 @@
 'use client';
 
-import Link from 'next/link';
-import { ArrowUpRight, CalendarMinus, Search, X } from 'lucide-react';
-import { useState } from 'react';
-import { PersonAvatar } from '@/components/PersonAvatar';
-import { sayWhen, type BookingListEntry } from '@/weave/bookings/shape';
-import { BookingStagePicker } from './BookingStagePicker';
+import { CalendarMinus, Search, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  BOOKING_STAGES, BOOKING_TURNS,
+  type BookingListEntry, type BookingStage, type Turn,
+} from '@/weave/bookings/shape';
+import {
+  SCHEDULE_VIEWS, applyRegisterFilters, facetCounts, hasActiveFilters,
+  type RegisterFilters, type RegisterSort, type ScheduleView,
+} from '@/weave/bookings/register';
+import { BookingAgenda } from './BookingAgenda';
+import { BookingTable } from './BookingTable';
+import { BookingBoard } from './BookingBoard';
 
-const views = [
-  { id: 'all', label: 'All bookings' },
-  { id: 'upcoming', label: 'Upcoming' },
-  { id: 'unscheduled', label: 'Unscheduled' },
-  { id: 'past', label: 'Past' },
-] as const;
-type View = (typeof views)[number]['id'];
-
-const monthHeading = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const monthShort = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' });
-const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
 const pageSize = 24;
 
-function BookingRow({ booking, today }: { booking: BookingListEntry; today: string }) {
-  const name = booking.clientName ?? 'No client';
-  const date = booking.on ? new Date(`${booking.on}T00:00:00Z`) : null;
-  const time = booking.at?.slice(0, 5);
+type DisplayView = 'agenda' | 'table' | 'board';
 
-  return (
-    <li className="q-bookings-item">
-      <Link className="q-bookings-client q-bookings-cell-link q-plain-link" href={`/bookings/${booking.id}`}>
-          <PersonAvatar name={booking.clientName ?? '?'} url={booking.avatarUrl} />
-          <strong className="q-bookings-client-name">{name}</strong>
-      </Link>
-      <Link className="q-bookings-occasion q-bookings-cell-link q-plain-link" href={`/bookings/${booking.id}`}>
-        {booking.occasion ?? booking.wants ?? 'No occasion given'}
-      </Link>
-      <span className="q-bookings-status">
-        <BookingStagePicker bookingId={booking.id} stage={booking.stage} compact />
-      </span>
-      <Link className="q-bookings-when q-bookings-cell-link q-plain-link" href={`/bookings/${booking.id}`}>
-          {date && booking.on ? (
-            <time className="q-bookings-date" data-today={booking.on === today || undefined}
-              dateTime={time ? `${booking.on}T${time}` : booking.on}
-              aria-label={sayWhen(booking.on, booking.at)}>
-              <span className="q-bookings-date-mark" aria-hidden="true">
-                <span>{date.getUTCDate()}</span>
-                <small>{monthShort.format(date)}</small>
-              </span>
-              <span className="q-bookings-date-detail" aria-hidden="true">
-                <span>{booking.on === today ? 'Today' : weekday.format(date)}</span>
-                <span>{time ?? 'Time not set'}</span>
-              </span>
-            </time>
-          ) : (
-            <span className="q-bookings-undated">
-              <CalendarMinus size={17} aria-hidden="true" /> No date set
-            </span>
-          )}
-      </Link>
-      <Link className="q-bookings-open q-bookings-cell-link q-plain-link" href={`/bookings/${booking.id}`} aria-label={`Open booking for ${name}`}>
-        <ArrowUpRight size={17} aria-hidden="true" />
-      </Link>
-    </li>
-  );
-}
+const displayViews: { id: DisplayView; label: string }[] = [
+  { id: 'agenda', label: 'Agenda' },
+  { id: 'table', label: 'Table' },
+  { id: 'board', label: 'Board' },
+];
+
+const sortOptions: { value: RegisterSort; label: string }[] = [
+  { value: 'soonest', label: 'Soonest' },
+  { value: 'latest', label: 'Latest' },
+  { value: 'client', label: 'Client A–Z' },
+  { value: 'status', label: 'Status' },
+  { value: 'recent', label: 'Recently added' },
+];
 
 export function BookingList({ bookings, today }: { bookings: BookingListEntry[]; today: string }) {
-  const [view, setView] = useState<View>('all');
+  const [schedule, setSchedule] = useState<ScheduleView>('all');
+  const [stages, setStages] = useState<BookingStage[]>([]);
+  const [turn, setTurn] = useState<Turn | 'all'>('all');
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<RegisterSort>('soonest');
+  const [display, setDisplay] = useState<DisplayView>('agenda');
   const [limit, setLimit] = useState(pageSize);
-  const bySchedule = {
-    upcoming: bookings.filter((booking) => booking.on && booking.on >= today),
-    unscheduled: bookings.filter((booking) => !booking.on),
-    past: bookings.filter((booking) => booking.on && booking.on < today).reverse(),
-  };
-  const lists = {
-    all: [...bySchedule.upcoming, ...bySchedule.unscheduled, ...bySchedule.past],
-    ...bySchedule,
-  };
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = lists[view].filter((booking) => {
-    const searchable = [booking.clientName, booking.occasion, booking.wants].filter(Boolean).join(' ').toLowerCase();
-    return terms.every((term) => searchable.includes(term));
-  });
-  const groups = new Map<string, { label: string; past: boolean; bookings: BookingListEntry[] }>();
 
-  for (const booking of matches.slice(0, limit)) {
-    const month = booking.on?.slice(0, 7);
-    const past = !!booking.on && booking.on < today;
-    const key = month ? `${past ? 'past' : 'upcoming'}-${month}` : 'unscheduled';
-    const group = groups.get(key);
-    if (group) group.bookings.push(booking);
-    else groups.set(key, {
-      label: month ? monthHeading.format(new Date(`${month}-01T00:00:00Z`)) : 'Unscheduled',
-      past,
-      bookings: [booking],
-    });
+  const filters = useMemo<RegisterFilters>(
+    () => ({ schedule, stages, turn, query, sort }),
+    [schedule, stages, turn, query, sort],
+  );
+  const counts = useMemo(() => facetCounts(bookings, filters, today), [bookings, filters, today]);
+  const matches = useMemo(() => applyRegisterFilters(bookings, filters, today), [bookings, filters, today]);
+  const filtered = hasActiveFilters(filters);
+
+  const visible = display === 'board' ? matches : matches.slice(0, limit);
+
+  function resetLimit() {
+    setLimit(pageSize);
   }
 
-  function search(value: string) {
-    setQuery(value);
-    setLimit(pageSize);
+  function toggleStage(stage: BookingStage) {
+    setStages((prev) => (prev.includes(stage) ? prev.filter((s) => s !== stage) : [...prev, stage]));
+    resetLimit();
+  }
+
+  function clearFilters() {
+    setSchedule('all');
+    setStages([]);
+    setTurn('all');
+    setQuery('');
+    resetLimit();
   }
 
   return (
     <section aria-label="Booking list" className="q-bookings-register">
       <div className="q-bookings-toolbar">
         <div role="group" aria-label="Schedule filters" className="q-bookings-filters">
-          {views.map(({ id, label }) => (
-            <button type="button" key={id} aria-pressed={view === id} onClick={() => { setView(id); setLimit(pageSize); }}>
-              {label}<span className="q-bookings-count">{lists[id].length}</span>
+          {SCHEDULE_VIEWS.map(({ value, label }) => (
+            <button
+              type="button" key={value}
+              aria-pressed={schedule === value}
+              onClick={() => { setSchedule(value); resetLimit(); }}
+            >
+              {label}<span className="q-bookings-count">{counts.schedule[value]}</span>
             </button>
           ))}
         </div>
         <div className="q-bookings-search">
           <Search size={16} aria-hidden="true" />
-          <input type="search" aria-label="Search clients or occasions" placeholder="Search clients or occasions"
-            value={query} onChange={(event) => search(event.target.value)} />
-          {query && <button type="button" aria-label="Clear search" onClick={() => search('')}><X size={15} aria-hidden="true" /></button>}
+          <input type="search" aria-label="Search bookings"
+            placeholder="Search client, occasion, status"
+            value={query}
+            onChange={(event) => { setQuery(event.target.value); resetLimit(); }} />
+          {query && (
+            <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); resetLimit(); }}>
+              <X size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="q-bookings-toolbar q-bookings-toolbar-facets">
+        <div className="q-bookings-facet">
+          <span className="q-bookings-facet-label">Status</span>
+          <div role="group" aria-label="Status filters" className="q-bookings-stage-chips">
+            {BOOKING_STAGES.map(({ value, label }) => (
+              <button
+                type="button" key={value}
+                className="q-bookings-stage-chip"
+                data-status={value}
+                aria-pressed={stages.includes(value)}
+                aria-label={`${label}, ${counts.stages[value]} bookings`}
+                onClick={() => toggleStage(value)}
+              >
+                <span className="q-bookings-stage-dot" data-status={value} aria-hidden="true" />
+                {label}
+                <span className="q-bookings-count">{counts.stages[value]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="q-bookings-facet">
+          <span className="q-bookings-facet-label">Turn</span>
+          <div role="group" aria-label="Turn filters" className="q-bookings-filters">
+            <button
+              type="button"
+              aria-pressed={turn === 'all'}
+              onClick={() => { setTurn('all'); resetLimit(); }}
+            >
+              All<span className="q-bookings-count">{counts.turns.us + counts.turns.them + counts.turns.scheduled + counts.turns.done}</span>
+            </button>
+            {BOOKING_TURNS.map(({ value, label }) => (
+              <button
+                type="button" key={value}
+                aria-pressed={turn === value}
+                onClick={() => { setTurn(value); resetLimit(); }}
+              >
+                {label}<span className="q-bookings-count">{counts.turns[value]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="q-bookings-toolbar-end">
+          <label className="q-bookings-sort">
+            <span className="q-bookings-facet-label">Sort</span>
+            <select
+              className="q-input q-input-sm q-bookings-sort-select"
+              aria-label="Sort bookings"
+              value={sort}
+              onChange={(event) => { setSort(event.target.value as RegisterSort); resetLimit(); }}
+            >
+              {sortOptions.map(({ value, label }) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
+
+          <div className="q-seg" role="group" aria-label="View">
+            {displayViews.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                className={display === id ? 'q-seg-pick q-seg-on' : 'q-seg-pick'}
+                aria-pressed={display === id}
+                onClick={() => setDisplay(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {filtered && (
+            <button type="button" className="q-btn q-btn-ghost q-btn-sm" onClick={clearFilters}>
+              Clear filters
+            </button>
+          )}
         </div>
       </div>
 
       {matches.length === 0 ? (
         <div className="q-bookings-empty" role="status">
-          {terms.length ? <Search size={26} strokeWidth={1.5} aria-hidden="true" /> : <CalendarMinus size={26} strokeWidth={1.5} aria-hidden="true" />}
-          <p>{terms.length ? 'No matching bookings'
-            : view === 'all' ? 'No bookings' : `No ${view} bookings`}</p>
-          {terms.length > 0 && <button className="q-btn q-btn-ghost q-btn-sm" type="button" onClick={() => search('')}>Clear search</button>}
-        </div>
-      ) : (
-        <>
-          <div className="q-bookings-columns" aria-hidden="true">
-            <span>Client</span><span>Occasion</span><span>Status</span><span>Schedule</span>
-          </div>
-          {Array.from(groups.entries(), ([key, group]) => (
-            <section className="q-bookings-month" key={key} aria-labelledby={`bookings-${key}`}>
-              <div className="q-bookings-month-heading">
-                <h2 id={`bookings-${key}`}>{group.label}</h2>
-                {view === 'all' && group.past && <span>Past</span>}
-              </div>
-              <ul className="q-bookings-rows">
-                {group.bookings.map((booking) => <BookingRow key={booking.id} booking={booking} today={today} />)}
-              </ul>
-            </section>
-          ))}
-          {matches.length > limit && (
-            <div className="q-bookings-more">
-              <span>{limit} of {matches.length} bookings</span>
-              <button className="q-btn q-btn-secondary q-btn-sm" type="button" onClick={() => setLimit(limit + pageSize)}>
-                Show more
-              </button>
-            </div>
+          {bookings.length === 0
+            ? <CalendarMinus size={26} strokeWidth={1.5} aria-hidden="true" />
+            : <Search size={26} strokeWidth={1.5} aria-hidden="true" />}
+          <p>{bookings.length === 0 ? 'No bookings' : 'No matching bookings'}</p>
+          {filtered && (
+            <button className="q-btn q-btn-ghost q-btn-sm" type="button" onClick={clearFilters}>
+              Clear filters
+            </button>
           )}
-        </>
+        </div>
+      ) : display === 'agenda' ? (
+        <BookingAgenda bookings={visible} today={today} showPast={schedule === 'all'} />
+      ) : display === 'table' ? (
+        <BookingTable bookings={visible} sort={sort} onSort={(next) => { setSort(next); resetLimit(); }} />
+      ) : (
+        <BookingBoard bookings={matches} sort={sort} />
+      )}
+
+      {display !== 'board' && matches.length > limit && (
+        <div className="q-bookings-more">
+          <span>{Math.min(limit, matches.length)} of {matches.length} bookings</span>
+          <button className="q-btn q-btn-secondary q-btn-sm" type="button" onClick={() => setLimit(limit + pageSize)}>
+            Show more
+          </button>
+        </div>
       )}
     </section>
   );
