@@ -36,7 +36,9 @@ export function Day({ day, entries }: { day: string; entries: Entry[] }) {
         <strong className="q-strong">{entry.who ?? entry.what}</strong>
         <span className="q-meta">
           {sayKind(entry.kind)}
-          {entry.status ? ` · Status: ${sayStage(entry.status)}` : ''}
+          {entry.status && (
+            <> · <span className="q-cal-status" data-status={entry.status}>Status: {sayStage(entry.status)}</span></>
+          )}
           {entry.who && entry.what !== entry.who ? ` · ${entry.what}` : ''}
         </span>
         {entry.crew.length > 0 && (

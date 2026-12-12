@@ -51,7 +51,6 @@ export function Week({ days, today, entries }: {
                   key={`${entry.kind}-${entry.href}-${i}`}
                   href={entry.href}
                   className={entry.kind === 'shoot' ? 'q-cal-item' : 'q-cal-item q-cal-owed'}
-                  data-status={entry.status ?? undefined}
                   title={`${sayKind(entry.kind)} · ${entry.what}`}
                 >
                   {entry.at && <span className="q-cal-at">{entry.at.slice(0, 5)}</span>}
@@ -60,7 +59,7 @@ export function Week({ days, today, entries }: {
                     {entry.who ?? entry.what}
                   </span>
                   {entry.status && (
-                    <span className="q-cal-status">{sayStage(entry.status)}</span>
+                    <span className="q-cal-status" data-status={entry.status}>{sayStage(entry.status)}</span>
                   )}
                 </Link>
               ))}

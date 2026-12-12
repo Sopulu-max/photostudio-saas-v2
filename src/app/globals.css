@@ -40,6 +40,26 @@
   --bad: #a4402f;
 
   /*
+   * Booking status tags. Muted on purpose — these sit on calendar lines in
+   * an otherwise monochrome interface, beside photographs that supply the
+   * colour. Amber and red are absent: amber already means warning here and
+   * red already means a clash. The word is always on the tag; colour is
+   * never the only thing carrying the reading.
+   */
+  --status-enquiry-bg: #ece7db;
+  --status-enquiry-fg: #6b655c;
+  --status-booked-bg: #dfe9e1;
+  --status-booked-fg: #2e5b4c;
+  --status-selected-bg: #dde4ef;
+  --status-selected-fg: #37506e;
+  --status-editing-bg: #f0e0d8;
+  --status-editing-fg: #7d4b3a;
+  --status-completed-bg: #e7e1f1;
+  --status-completed-fg: #5a4678;
+  --status-delivered-bg: #2e5b4c;
+  --status-delivered-fg: #faf8f4;
+
+  /*
    * PHYSICAL, and therefore fixed. A picture frame is a dark object in a
    * room; it does not become white because the operator prefers dark mode.
    * Anything depicting a real thing belongs here rather than in the palette.
@@ -133,6 +153,21 @@
 
   --warn: #e0ab4a;
   --bad: #e68872;
+
+  /* Booking status tags, restated for neutral grey. Delivered takes the
+     accent itself, as the end of the line. */
+  --status-enquiry-bg: #363636;
+  --status-enquiry-fg: #adadaa;
+  --status-booked-bg: #2c3a34;
+  --status-booked-fg: #96c3b1;
+  --status-selected-bg: #2e3947;
+  --status-selected-fg: #a9c2dd;
+  --status-editing-bg: #453a30;
+  --status-editing-fg: #dfb48c;
+  --status-completed-bg: #3c3549;
+  --status-completed-fg: #cbb8e3;
+  --status-delivered-bg: #7fae9b;
+  --status-delivered-fg: #12211c;
 
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 14px 40px rgba(0, 0, 0, 0.55);
 
@@ -2800,7 +2835,9 @@ select.q-input:disabled { cursor: default; }
 .q-cal-n:hover { background: var(--hover); color: var(--ink); }
 
 .q-cal-item {
-  display: flex; align-items: baseline; gap: 6px;
+  /* Wraps so a status tag that does not fit beside the name drops under it
+     instead of crushing the name into a letter-by-letter stack. */
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
   padding: 4px 6px; border-radius: 5px;
   background: var(--paper-2); text-decoration: none;
   transition: background var(--fast) var(--ease);
@@ -2812,11 +2849,20 @@ select.q-input:disabled { cursor: default; }
 }
 /* The studio's own words, whole: never truncated, so they wrap instead. */
 .q-cal-who { font-size: 0.78rem; color: var(--ink); overflow-wrap: anywhere; }
-/* Booking status on a calendar line: the picker's word, kept on one line so
-   the name beside it is the thing that wraps. Enquiry sits quieter, as it
-   does in the picker. */
-.q-cal-status { flex: none; font-size: 0.68rem; font-weight: 600; color: var(--ink-dim); }
-.q-cal-item[data-status="enquiry"] .q-cal-status { color: var(--ink-faint); font-weight: 400; }
+/* Booking status on a calendar line: the picker's word as a coloured tag,
+   kept on one line so the name beside it is the thing that wraps. Colour
+   comes from the --status-* tokens, restated for dark above; the word
+   stays on the tag, so the colour is never a key anyone must learn. */
+.q-cal-status {
+  flex: none; padding: 1px 7px; border-radius: var(--pill);
+  font-size: 0.68rem; font-weight: 600; line-height: 1.45; white-space: nowrap;
+  background: var(--status-enquiry-bg); color: var(--status-enquiry-fg);
+}
+.q-cal-status[data-status='booked'] { background: var(--status-booked-bg); color: var(--status-booked-fg); }
+.q-cal-status[data-status='selected'] { background: var(--status-selected-bg); color: var(--status-selected-fg); }
+.q-cal-status[data-status='editing'] { background: var(--status-editing-bg); color: var(--status-editing-fg); }
+.q-cal-status[data-status='completed'] { background: var(--status-completed-bg); color: var(--status-completed-fg); }
+.q-cal-status[data-status='delivered'] { background: var(--status-delivered-bg); color: var(--status-delivered-fg); }
 .q-cal-done { opacity: 0.5; }
 .q-cal-unmarked { box-shadow: inset 2px 0 0 var(--warn); }
 /* One person, two places. The only alarm this grid raises. */

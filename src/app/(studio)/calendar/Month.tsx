@@ -63,7 +63,6 @@ export function Month({ weeks, month, today, entries }: {
                     key={`${entry.kind}-${entry.href}-${i}`}
                     href={entry.href}
                     className={entry.kind === 'shoot' ? 'q-cal-item' : 'q-cal-item q-cal-owed'}
-                    data-status={entry.status ?? undefined}
                     /* What kind of engagement it is, for anybody who hovers
                      * or is reading it aloud. The line itself stays short. */
                     title={`${sayKind(entry.kind)} · ${entry.what}`}
@@ -74,7 +73,7 @@ export function Month({ weeks, month, today, entries }: {
                       {entry.who ?? entry.what}
                     </span>
                     {entry.status && (
-                      <span className="q-cal-status">{sayStage(entry.status)}</span>
+                      <span className="q-cal-status" data-status={entry.status}>{sayStage(entry.status)}</span>
                     )}
                   </Link>
                 ))}
