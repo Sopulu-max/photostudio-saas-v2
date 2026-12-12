@@ -45,7 +45,23 @@ export type StudioOverview = {
     previousCreatedInRange: number;
     byStage: StageBreakdownItem[];
   };
-  clients: { total: number; new: number; repeat: number; awaiting: number };
+  clients: {
+    total: number; new: number; repeat: number; awaiting: number;
+    newest: { id: string; name: string | null; createdAt: string }[];
+  };
+  /** The day itself, read off the same rows as the period. Always today, whichever period is selected. */
+  today: {
+    receipts: CurrencyAmount[];
+    shoots: number;
+    requests: number;
+    clientsAdded: number;
+    ordersPlaced: number;
+    ordersPaid: number;
+    orderValue: CurrencyAmount[];
+    deadlines: number;
+    galleriesShared: number;
+    bookingsCreated: number;
+  };
   calendar: { shoots: number; deadlines: number; today: number };
   galleries: { total: number; published: number; drafts: number; expiring: number; selectionsDue: number };
   payments: { received: CurrencyAmount[]; outstanding: CurrencyAmount[]; issued: number; open: number };
@@ -205,7 +221,7 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
   const [bookings, people, galleries, selections, invoices, receipts, orders, priceLists, products, variants, packages, deliverables, automations, sends, events] = await Promise.all([
     db.from('bookings').select('id, client_id, created_at, requested_at, accepted_at, declined_at, scheduled_for, turn, stage, crew:crew(id)')
       .eq('studio_id', studio),
-    db.from('people').select('id, created_at, joined_at, left_at, role').eq('studio_id', studio),
+    db.from('people').select('id, name, created_at, joined_at, left_at, role').eq('studio_id', studio),
     db.from('galleries').select('id, created_at, shared_at, expires_on').eq('studio_id', studio),
     db.from('gallery_collections').select('id, due_on, submitted_at, kind').eq('studio_id', studio),
     db.from('booking_invoices').select('number, issued_at, voided_at, currency, total_minor, deposit_minor, invoice_received_minor')
@@ -236,7 +252,7 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
     turn: Turn; stage: BookingStage; crew: { id: string }[] | null;
   }[];
   const clientIds = new Set(bookingRows.flatMap((booking) => booking.client_id ? [booking.client_id] : []));
-  const peopleRows = (people.data ?? []) as { id: string; created_at: string; joined_at: string | null; left_at: string | null; role: string | null }[];
+  const peopleRows = (people.data ?? []) as { id: string; name: string | null; created_at: string; joined_at: string | null; left_at: string | null; role: string | null }[];
   const clientRows = peopleRows.filter((person) => person.joined_at === null && clientIds.has(person.id));
   const acceptedByClient = new Map<string, number>();
   for (const booking of bookingRows) {
@@ -352,6 +368,18 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
     amount: orderTotalMinor(order),
   })));
 
+  const onToday = (value: string | null) => Boolean(value && value.slice(0, 10) === today);
+
+  const todayReceipts = byCurrency([
+    ...validPayments
+      .filter((p) => onToday(p.received_on))
+      .map((p) => ({ currency: p.invoice!.currency, amount: p.amount_minor })),
+    ...paidOrders
+      .filter((o) => onToday(o.paid_at))
+      .map((o) => ({ currency: o.currency, amount: orderTotalMinor(o) })),
+  ]);
+  const ordersPaidToday = orderRows.filter((order) => onToday(order.paid_at));
+
   const activityRows = (events.data ?? []) as { id: string; at: string }[];
   const activity = Array.from({ length: 7 }, (_, index) => {
     const day = dateAt(activityFrom, index);
@@ -380,6 +408,26 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
       new: clientRows.filter((client) => inRange(client.created_at, range)).length,
       repeat: clientRows.filter((client) => (acceptedByClient.get(client.id) ?? 0) > 1).length,
       awaiting: bookingRows.filter((booking) => booking.client_id && booking.requested_at && !booking.accepted_at && !booking.declined_at).length,
+      newest: [...clientRows]
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .slice(0, 3)
+        .map((client) => ({ id: client.id, name: client.name, createdAt: client.created_at })),
+    },
+    today: {
+      receipts: todayReceipts,
+      shoots: currentBookings.filter((booking) => booking.scheduled_for === today).length,
+      requests: bookingRows.filter((booking) => onToday(booking.requested_at) && !booking.accepted_at && !booking.declined_at).length,
+      clientsAdded: clientRows.filter((client) => onToday(client.created_at)).length,
+      ordersPlaced: orderRows.filter((order) => onToday(order.placed_at)).length,
+      ordersPaid: ordersPaidToday.length,
+      orderValue: byCurrency(ordersPaidToday.map((order) => ({
+        currency: order.currency,
+        amount: orderTotalMinor(order),
+      }))),
+      deadlines: selectionRows.filter((selection) => selection.submitted_at === null && selection.due_on === today).length
+        + galleryRows.filter((gallery) => gallery.expires_on === today).length,
+      galleriesShared: galleryRows.filter((gallery) => onToday(gallery.shared_at)).length,
+      bookingsCreated: bookingRows.filter((booking) => booking.declined_at === null && onToday(booking.created_at)).length,
     },
     calendar: {
       shoots: scheduledInRange.length,

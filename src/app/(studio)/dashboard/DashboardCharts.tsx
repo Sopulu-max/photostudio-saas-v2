@@ -1,51 +1,8 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import type { RevenueBucket, StageBreakdownItem } from '@/weave/dashboard/overview';
 import { money } from '@/weave/store/shape';
-
-export function Sparkline({ values, label }: { values: number[]; label: string }) {
-  const id = useId();
-  const width = 120;
-  const height = 30;
-  const padX = 2;
-  const padY = 4;
-
-  const series = values.length === 1 ? [values[0], values[0]] : values;
-  const max = Math.max(0, ...series);
-  const min = Math.min(0, ...series);
-  const span = max - min;
-
-  if (series.length < 2 || max === 0) {
-    return (
-      <svg className="q-dash-spark" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>
-        <line className="q-dash-spark-baseline" x1={padX} y1={height - padY} x2={width - padX} y2={height - padY} />
-      </svg>
-    );
-  }
-
-  const coords = series.map((v, i) => {
-    const x = padX + (i / (series.length - 1)) * (width - padX * 2);
-    const y = padY + (1 - (span === 0 ? 0 : (v - min) / span)) * (height - padY * 2);
-    return [Number(x.toFixed(1)), Number(y.toFixed(1))] as const;
-  });
-
-  const linePath = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x},${y}`).join(' ');
-  const areaPath = `${linePath} L${coords[coords.length - 1][0]},${height - padY} L${coords[0][0]},${height - padY} Z`;
-
-  return (
-    <svg className="q-dash-spark" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" className="q-dash-spark-stop-top" />
-          <stop offset="100%" className="q-dash-spark-stop-end" />
-        </linearGradient>
-      </defs>
-      <path d={areaPath} fill={`url(#${id})`} />
-      <path className="q-dash-spark-line" d={linePath} />
-    </svg>
-  );
-}
 
 export function RevenueTrendChart({
   buckets, currency, periodLabel, invoicesTotal, storeTotal, combinedTotal, deltaPct,

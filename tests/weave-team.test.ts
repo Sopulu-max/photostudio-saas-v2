@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  sayDone, sayLeaving, sayLoad, sayTeam, worksHere, type TeamMember,
+  groupWorkByDay, nextShootOn, sayDone, sayLeaving, sayLoad, sayTeam, sayTenure,
+  worksHere, type TeamMember,
 } from '@/weave/team/shape';
 
 /**
@@ -93,5 +94,37 @@ describe('what somebody is carrying', () => {
   it('counts earlier bookings apart from the ones still to come', () => {
     expect(sayDone(1)).toBe('1 earlier booking');
     expect(sayDone(5)).toBe('5 earlier bookings');
+  });
+});
+
+describe('the profile readings', () => {
+  const today = '2026-12-12';
+
+  it('says how long somebody has been here, once there is a duration', () => {
+    expect(sayTenure(member({ id: 'a', name: 'Emeka', joinedAt: '2026-11-20T00:00:00Z' }), today)).toBeNull();
+    expect(sayTenure(member({ id: 'a', name: 'Emeka', joinedAt: '2026-10-01T00:00:00Z' }), today)).toBe('2 months here');
+    expect(sayTenure(member({ id: 'a', name: 'Emeka', joinedAt: '2025-06-01T00:00:00Z' }), today)).toBe('1 year here');
+  });
+
+  it('says nothing about tenure for somebody who has left', () => {
+    const gone = member({ id: 'a', name: 'Emeka', joinedAt: '2024-01-01T00:00:00Z', leftAt: '2026-01-01T00:00:00Z' });
+    expect(sayTenure(gone, today)).toBeNull();
+  });
+
+  it('finds the next dated shoot ahead, undated work apart', () => {
+    const work = [{ on: '2026-12-01' }, { on: null }, { on: '2026-12-20' }, { on: '2026-12-15' }];
+    expect(nextShootOn(work, today)).toBe('2026-12-15');
+    expect(nextShootOn([{ on: null }, { on: '2026-01-01' }], today)).toBeNull();
+  });
+
+  it('states the date once for a whole day, undated work last', () => {
+    const work = [
+      { id: 'a', on: '2026-12-13' }, { id: 'b', on: '2026-12-13' },
+      { id: 'c', on: '2026-12-14' }, { id: 'd', on: null },
+    ];
+    const groups = groupWorkByDay(work);
+    expect(groups.map((g) => g.on)).toEqual(['2026-12-13', '2026-12-14', null]);
+    expect(groups[0].items.map((w) => w.id)).toEqual(['a', 'b']);
+    expect(groups[2].items.map((w) => w.id)).toEqual(['d']);
   });
 });

@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
+import type { BookingStage } from '@/weave/bookings/shape';
 import type { TeamMember } from './shape';
 
 /**
@@ -77,8 +78,6 @@ export async function addToTeam(input: {
 
   const name = input.name.trim();
   if (!name) throw new Error('Who is joining?');
-
-  const today = new Date().toLocaleDateString('en-CA');
 
   const { data, error } = await db.from('people').insert({
     studio_id: who.studioId,
@@ -268,6 +267,8 @@ export type TheirWork = {
   occasion: string | null;
   on: string | null;
   at: string | null;
+  /** Where the booking is in production, read on the row as the coloured tag. */
+  stage: BookingStage;
 };
 
 /**
@@ -283,7 +284,7 @@ export async function workOf(personId: string): Promise<TheirWork[]> {
   if (!who) return [];
 
   const { data, error } = await db.from('crew')
-    .select('booking:bookings(id, occasion, scheduled_for, at, client:people(name))')
+    .select('booking:bookings(id, occasion, scheduled_for, at, stage, client:people(name))')
     .eq('studio_id', who.studioId)
     .eq('person_id', personId);
 
@@ -295,7 +296,7 @@ export async function workOf(personId: string): Promise<TheirWork[]> {
   return ((data ?? []) as unknown as {
     booking: {
       id: string; occasion: string | null;
-      scheduled_for: string | null; at: string | null;
+      scheduled_for: string | null; at: string | null; stage: BookingStage;
       client: { name: string } | null;
     } | null;
   }[])
@@ -305,6 +306,7 @@ export async function workOf(personId: string): Promise<TheirWork[]> {
       occasion: row.booking.occasion,
       on: row.booking.scheduled_for,
       at: row.booking.at,
+      stage: row.booking.stage,
     }] : []))
     .sort((a, b) => (a.on ?? '9999').localeCompare(b.on ?? '9999'));
 }

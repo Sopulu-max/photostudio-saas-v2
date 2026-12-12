@@ -1,0 +1,293 @@
+import { money } from '@/weave/store/shape';
+import type { CurrencyAmount, StudioOverview } from './overview';
+
+/**
+ * The dashboard, read by module.
+ *
+ * One scoped overview read; the page is sections built from it, each with the
+ * same anatomy — eyebrow, heading, a one-line reading, the figures that
+ * matter (today, this period, open), and a door into the module that owns the
+ * facts. Pure, so the readings can be pinned without a browser, as the
+ * bookings register is.
+ */
+
+export type SectionReading = {
+  label: string;
+  value: string;
+  detail?: string;
+  warn?: boolean;
+};
+
+export type DashboardSectionModel = {
+  id: string;
+  eyebrow: string;
+  heading: string;
+  reading: string;
+  readings: SectionReading[];
+  href?: string;
+  linkLabel?: string;
+};
+
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+export function displayMoney(amounts: CurrencyAmount[], empty = '—'): string {
+  return amounts.length ? amounts.map(({ amount, currency }) => money(amount, currency)).join(' · ') : empty;
+}
+
+function zeroMoney(overview: StudioOverview): string {
+  return money(0, overview.primaryCurrency);
+}
+
+function deltaDetail(overview: StudioOverview): string | undefined {
+  const delta = overview.receiptsBreakdown.deltaPct;
+  if (delta === null) return undefined;
+  return `${delta >= 0 ? '+' : ''}${delta}% vs prior period`;
+}
+
+export function moneySection(overview: StudioOverview): DashboardSectionModel {
+  const { payments, orders, receiptsBreakdown, today, range } = overview;
+  return {
+    id: 'dash-money-heading',
+    eyebrow: 'Money',
+    heading: 'Payments and orders',
+    reading: payments.outstanding.length > 0
+      ? `${displayMoney(payments.outstanding)} outstanding`
+      : 'No outstanding balance',
+    readings: [
+      {
+        label: 'Received today',
+        value: displayMoney(today.receipts, zeroMoney(overview)),
+        detail: 'Invoices and orders',
+      },
+      {
+        label: `Received · ${range.label}`,
+        value: displayMoney(receiptsBreakdown.combined, zeroMoney(overview)),
+        detail: deltaDetail(overview),
+        warn: (receiptsBreakdown.deltaPct ?? 0) < 0,
+      },
+      {
+        label: 'Outstanding',
+        value: displayMoney(payments.outstanding),
+        detail: `${count(payments.open, 'open invoice', 'open invoices')}`,
+        warn: payments.open > 0,
+      },
+      {
+        label: 'Invoices issued',
+        value: String(payments.issued),
+        detail: range.label,
+      },
+      {
+        label: 'Orders to fulfil',
+        value: String(orders.toFulfil),
+        detail: `${count(orders.unpaid, 'unpaid order', 'unpaid orders')}`,
+        warn: orders.toFulfil > 0,
+      },
+      {
+        label: 'Orders placed',
+        value: String(orders.placed),
+        detail: range.label,
+      },
+    ],
+    href: '/payments',
+    linkLabel: 'Payments',
+  };
+}
+
+export function bookingsSection(overview: StudioOverview): DashboardSectionModel {
+  const { bookings, today, range } = overview;
+  return {
+    id: 'dash-bookings-heading',
+    eyebrow: 'Bookings',
+    heading: 'Bookings',
+    reading: `${count(bookings.open, 'open booking', 'open bookings')} · ${count(bookings.requests, 'request', 'requests')}`,
+    readings: [
+      {
+        label: 'Shoots today',
+        value: String(today.shoots),
+        detail: 'Scheduled today',
+      },
+      {
+        label: 'Open bookings',
+        value: String(bookings.open),
+        detail: `${count(bookings.scheduled, 'scheduled', 'scheduled')} in ${range.label}`,
+      },
+      {
+        label: 'Requests',
+        value: String(bookings.requests),
+        detail: 'Awaiting an answer',
+        warn: bookings.requests > 0,
+      },
+      {
+        label: 'Next seven days',
+        value: String(bookings.nextSeven),
+        detail: count(bookings.unstaffed, 'shoot', 'shoots') + ' without crew',
+        warn: bookings.unstaffed > 0,
+      },
+      {
+        label: 'No date set',
+        value: String(bookings.undated),
+        detail: 'Accepted bookings',
+      },
+      {
+        label: `Created · ${range.label}`,
+        value: String(bookings.createdInRange),
+        detail: `${bookings.previousCreatedInRange} in prior period`,
+      },
+    ],
+    href: '/bookings',
+    linkLabel: 'Bookings',
+  };
+}
+
+export function clientsSection(overview: StudioOverview): DashboardSectionModel {
+  const { clients, range } = overview;
+  return {
+    id: 'dash-clients-heading',
+    eyebrow: 'Clients',
+    heading: 'Clients',
+    reading: clients.awaiting > 0
+      ? `${count(clients.total, 'client', 'clients')} · ${count(clients.awaiting, 'awaiting an answer', 'awaiting an answer')}`
+      : count(clients.total, 'client', 'clients'),
+    readings: [
+      {
+        label: 'Total clients',
+        value: String(clients.total),
+        detail: 'People with a booking',
+      },
+      {
+        label: 'Added today',
+        value: String(overview.today.clientsAdded),
+        detail: 'New client records',
+      },
+      {
+        label: `Added · ${range.label}`,
+        value: String(clients.new),
+        detail: range.label,
+      },
+      {
+        label: 'Repeat clients',
+        value: String(clients.repeat),
+        detail: 'More than one accepted booking',
+      },
+      {
+        label: 'Awaiting an answer',
+        value: String(clients.awaiting),
+        detail: 'Requests unanswered',
+        warn: clients.awaiting > 0,
+      },
+    ],
+    href: '/clients',
+    linkLabel: 'Clients',
+  };
+}
+
+export function galleriesSection(overview: StudioOverview): DashboardSectionModel {
+  const { galleries } = overview;
+  return {
+    id: 'dash-galleries-heading',
+    eyebrow: 'Galleries',
+    heading: 'Galleries',
+    reading: `${count(galleries.published, 'published gallery', 'published galleries')} · ${count(galleries.drafts, 'draft', 'drafts')}`,
+    readings: [
+      {
+        label: 'Total galleries',
+        value: String(galleries.total),
+      },
+      {
+        label: 'Published',
+        value: String(galleries.published),
+        detail: 'Shared with clients',
+      },
+      {
+        label: 'Drafts',
+        value: String(galleries.drafts),
+        detail: 'Not yet shared',
+      },
+      {
+        label: 'Shared today',
+        value: String(overview.today.galleriesShared),
+      },
+      {
+        label: 'Expiring · seven days',
+        value: String(galleries.expiring),
+        detail: 'Client access ends',
+        warn: galleries.expiring > 0,
+      },
+      {
+        label: 'Selections due',
+        value: String(galleries.selectionsDue),
+        detail: 'Due within seven days',
+        warn: galleries.selectionsDue > 0,
+      },
+    ],
+    href: '/galleries',
+    linkLabel: 'Galleries',
+  };
+}
+
+export function teamSection(overview: StudioOverview): DashboardSectionModel {
+  const { team, bookings } = overview;
+  return {
+    id: 'dash-team-heading',
+    eyebrow: 'Team',
+    heading: 'Team',
+    reading: `${count(team.active, 'active member', 'active members')} · ${count(team.roles, 'role', 'roles')}`,
+    readings: [
+      {
+        label: 'Active members',
+        value: String(team.active),
+      },
+      {
+        label: 'Roles',
+        value: String(team.roles),
+        detail: 'Distinct roles held',
+      },
+      {
+        label: 'Upcoming assignments',
+        value: String(team.assigned),
+        detail: 'Crew places · next seven days',
+      },
+      {
+        label: 'Shoots without crew',
+        value: String(bookings.unstaffed),
+        detail: 'Next seven days',
+        warn: bookings.unstaffed > 0,
+      },
+    ],
+    href: '/team',
+    linkLabel: 'Team',
+  };
+}
+
+export function activitySection(overview: StudioOverview): DashboardSectionModel {
+  const total = overview.activity.reduce((sum, entry) => sum + entry.value, 0);
+  const todayEntry = overview.activity[overview.activity.length - 1];
+  const busiest = overview.activity.reduce(
+    (best, entry) => (entry.value > best.value ? entry : best),
+    overview.activity[0] ?? { label: '—', value: 0 },
+  );
+  return {
+    id: 'dash-activity-heading',
+    eyebrow: 'Activity',
+    heading: 'Recent activity',
+    reading: `${count(total, 'recorded entry', 'recorded entries')} · last seven days`,
+    readings: [
+      {
+        label: 'Recorded today',
+        value: String(todayEntry?.value ?? 0),
+      },
+      {
+        label: 'Recorded · seven days',
+        value: String(total),
+        detail: 'All areas',
+      },
+      {
+        label: 'Busiest day',
+        value: busiest.label,
+        detail: count(busiest.value, 'entry', 'entries'),
+      },
+    ],
+  };
+}

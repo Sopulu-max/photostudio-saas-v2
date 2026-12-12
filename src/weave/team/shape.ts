@@ -75,6 +75,54 @@ export function sayDone(n: number): string | null {
 }
 
 /**
+ * How long somebody has been here, said as a duration.
+ *
+ * Under a month there is no duration worth rounding, so this says nothing and
+ * the joined date beside it carries the fact on its own.
+ */
+export function sayTenure(member: TeamMember, today: string): string | null {
+  if (!worksHere(member)) return null;
+  const joined = member.joinedAt.slice(0, 10);
+  const start = new Date(`${joined}T00:00:00Z`);
+  const now = new Date(`${today}T00:00:00Z`);
+  let months = (now.getUTCFullYear() - start.getUTCFullYear()) * 12
+    + (now.getUTCMonth() - start.getUTCMonth());
+  if (now.getUTCDate() < start.getUTCDate()) months -= 1;
+  if (months < 1) return null;
+  if (months < 12) return `${months} ${months === 1 ? 'month' : 'months'} here`;
+  const years = Math.floor(months / 12);
+  return `${years} ${years === 1 ? 'year' : 'years'} here`;
+}
+
+/** The next dated booking ahead, or null when every booking ahead is undated. */
+export function nextShootOn(work: { on: string | null }[], today: string): string | null {
+  const dated = work
+    .map((w) => w.on)
+    .filter((on): on is string => on !== null && on >= today)
+    .sort();
+  return dated[0] ?? null;
+}
+
+/**
+ * Work grouped by day, in the order it arrives: the date stated once per day
+ * in the heading, rows below carrying only their time. Undated work is one
+ * group of its own at the end, as on the bookings register.
+ */
+export function groupWorkByDay<T extends { on: string | null }>(work: T[]): { on: string | null; items: T[] }[] {
+  const groups = new Map<string, { on: string | null; items: T[] }>();
+  for (const item of work) {
+    const key = item.on ?? 'none';
+    let group = groups.get(key);
+    if (!group) {
+      group = { on: item.on, items: [] };
+      groups.set(key, group);
+    }
+    group.items.push(item);
+  }
+  return [...groups.values()];
+}
+
+/**
  * What stands in the way of letting somebody go.
  *
  * Not a block — a studio knows its own business, and somebody can leave with

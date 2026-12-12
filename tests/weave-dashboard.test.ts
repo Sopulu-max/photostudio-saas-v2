@@ -1,9 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildWorkQueue, daysSince, outstanding, sayNotHandedOver, sayNotSent,
-  sayShortOfPromise, sayStanding, sayUnanswered, sayWaiting, scheduleThrough,
+  sayShortOfPromise, sayStanding, sayToday, sayUnanswered, sayWaiting, scheduleThrough,
   type Dashboard,
 } from '@/weave/dashboard/shape';
+import {
+  bookingsSection, clientsSection, moneySection,
+} from '@/weave/dashboard/sections';
+import type { StudioOverview } from '@/weave/dashboard/overview';
 
 const empty: Dashboard = {
   unanswered: [], unscheduled: [], notHandedOver: [], shortOfPromise: [], notSent: [],
@@ -101,6 +105,109 @@ describe('how long something has been waiting', () => {
     expect(sayWaiting('2026-11-25T01:00:00Z', NOW)).toBe('Today');
     expect(sayWaiting('2026-11-24T01:00:00Z', NOW)).toBe('1 day');
     expect(sayWaiting('2026-11-18T01:00:00Z', NOW)).toBe('7 days');
+  });
+});
+
+describe('the day under the title', () => {
+  it('leads with the shoots and the money in', () => {
+    expect(sayToday({
+      shoots: 3, receipts: '₦120,000', clientsAdded: 2, ordersPlaced: 1, deadlines: 2, requests: 0,
+    })).toBe('3 shoots · ₦120,000 received · 2 clients added · 1 order · 2 deadlines');
+  });
+
+  it('omits what did not happen rather than reading zeros', () => {
+    expect(sayToday({
+      shoots: 1, receipts: null, clientsAdded: 0, ordersPlaced: 0, deadlines: 0, requests: 1,
+    })).toBe('1 shoot · 1 request');
+  });
+
+  it('states a quiet day plainly', () => {
+    expect(sayToday({
+      shoots: 0, receipts: null, clientsAdded: 0, ordersPlaced: 0, deadlines: 0, requests: 0,
+    })).toBe('Nothing recorded today');
+  });
+
+  it('keeps the house voice: no reader addressed, no full stop', () => {
+    const said = sayToday({
+      shoots: 2, receipts: '₦5,000', clientsAdded: 1, ordersPlaced: 1, deadlines: 1, requests: 1,
+    });
+    expect(said).not.toMatch(/\byou\b|\byour\b|\bme\b|\bmy\b|\bwe\b|\bour\b/i);
+    expect(said.endsWith('.')).toBe(false);
+  });
+});
+
+/*
+ * A partial overview: sections read only the fields they name, so the rest is
+ * filled with the emptiest honest values rather than a second factory.
+ */
+function overview(over: Partial<StudioOverview> = {}): StudioOverview {
+  const base = {
+    range: { key: 'month', label: 'December 2026', from: '2026-12-01', through: '2026-12-12' },
+    primaryCurrency: 'NGN',
+    bookings: {
+      open: 0, requests: 0, scheduled: 0, undated: 0, nextSeven: 0, unstaffed: 0,
+      createdInRange: 0, previousCreatedInRange: 0, byStage: [],
+    },
+    clients: { total: 0, new: 0, repeat: 0, awaiting: 0, newest: [] },
+    today: {
+      receipts: [], shoots: 0, requests: 0, clientsAdded: 0, ordersPlaced: 0, ordersPaid: 0,
+      orderValue: [], deadlines: 0, galleriesShared: 0, bookingsCreated: 0,
+    },
+    calendar: { shoots: 0, deadlines: 0, today: 0 },
+    galleries: { total: 0, published: 0, drafts: 0, expiring: 0, selectionsDue: 0 },
+    payments: { received: [], outstanding: [], issued: 0, open: 0 },
+    receiptsBreakdown: { invoices: [], store: [], combined: [], previousCombined: [], deltaPct: null },
+    revenueSeries: [],
+    sparklines: { receipts: [], bookings: [], orders: [] },
+    orders: { placed: 0, previousPlaced: 0, paid: 0, unpaid: 0, toFulfil: 0, value: [] },
+    store: { priceLists: 0, products: 0, variants: 0 },
+    packages: { total: 0, published: 0, drafts: 0 },
+    deliverables: { total: 0, digital: 0, physical: 0 },
+    team: { active: 0, roles: 0, assigned: 0, unstaffed: 0 },
+    followUps: { active: 0, paused: 0, sent: 0 },
+    activity: [{ label: 'Sat', value: 0 }],
+  } as StudioOverview;
+  return { ...base, ...over };
+}
+
+describe('module sections', () => {
+  it('money leads with today, then the period, then what is outstanding', () => {
+    const model = moneySection(overview({
+      today: {
+        receipts: [{ currency: 'NGN', amount: 12_000_000 }], shoots: 0, requests: 0,
+        clientsAdded: 0, ordersPlaced: 0, ordersPaid: 0, orderValue: [], deadlines: 0,
+        galleriesShared: 0, bookingsCreated: 0,
+      },
+      payments: {
+        received: [], outstanding: [{ currency: 'NGN', amount: 31_000_00 }], issued: 4, open: 2,
+      },
+    }));
+    expect(model.eyebrow).toBe('Money');
+    expect(model.readings[0]).toMatchObject({ label: 'Received today', value: '₦120,000' });
+    expect(model.readings[2]).toMatchObject({ label: 'Outstanding', warn: true });
+    expect(model.href).toBe('/payments');
+  });
+
+  it('bookings carries today shoots and warns on unstaffed work', () => {
+    const model = bookingsSection(overview({
+      bookings: {
+        open: 18, requests: 2, scheduled: 9, undated: 3, nextSeven: 4, unstaffed: 1,
+        createdInRange: 5, previousCreatedInRange: 3, byStage: [],
+      },
+    }));
+    expect(model.reading).toBe('18 open bookings · 2 requests');
+    expect(model.readings.find((r) => r.label === 'Next seven days')).toMatchObject({ value: '4', warn: true });
+    expect(model.readings.find((r) => r.label === 'Shoots today')).toMatchObject({ value: '0' });
+  });
+
+  it('clients warns only when an answer is owed', () => {
+    const quiet = clientsSection(overview());
+    expect(quiet.readings.every((r) => !r.warn)).toBe(true);
+    const owed = clientsSection(overview({
+      clients: { total: 42, new: 7, repeat: 9, awaiting: 2, newest: [] },
+    }));
+    expect(owed.reading).toBe('42 clients · 2 awaiting an answer');
+    expect(owed.readings.find((r) => r.label === 'Awaiting an answer')).toMatchObject({ value: '2', warn: true });
   });
 });
 

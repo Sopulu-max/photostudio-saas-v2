@@ -1,21 +1,25 @@
 import Link from 'next/link';
-import {
-  ArrowUpRight, Plus, Users,
-} from 'lucide-react';
+import { ArrowUpRight, Plus } from 'lucide-react';
 import { redirect } from 'next/navigation';
 import { PersonAvatar } from '@/components/PersonAvatar';
+import { avatarUrls } from '@/weave/people/avatarStorage';
 import { theDashboard, upcomingDeadlines, upcomingShoots } from '@/weave/dashboard/actions';
 import { recentStudioActivity } from '@/weave/dashboard/activity';
-import { overviewRange, studioOverview, type CurrencyAmount, type OverviewPeriod } from '@/weave/dashboard/overview';
-import { buildWorkQueue } from '@/weave/dashboard/shape';
-import { avatarUrls } from '@/weave/people/avatarStorage';
+import { overviewRange, studioOverview, type OverviewPeriod } from '@/weave/dashboard/overview';
+import {
+  activitySection, bookingsSection, clientsSection, displayMoney, galleriesSection,
+  moneySection, teamSection,
+} from '@/weave/dashboard/sections';
+import { buildWorkQueue, sayToday } from '@/weave/dashboard/shape';
 import { money } from '@/weave/store/shape';
 import { whoIsAsking } from '@/weave/studio';
 import { team } from '@/weave/team/actions';
 import { sayLoad, worksHere } from '@/weave/team/shape';
-import { ActivityBarsChart, BookingsBreakdown, RevenueTrendChart, Sparkline } from './DashboardCharts';
-import { StudioActivityTimeline, StudioAgenda } from './DashboardTimelines';
+import { ActivityBarsChart, BookingsBreakdown, RevenueTrendChart } from './DashboardCharts';
+import { DashboardSection } from './DashboardSection';
 import { DashboardWorkTable } from './DashboardWorkTable';
+import { StudioActivityTimeline, StudioAgenda } from './DashboardTimelines';
+import { TodayBand } from './TodayBand';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,52 +29,18 @@ const periods: { key: OverviewPeriod; label: string }[] = [
   { key: 'quarter', label: 'Quarter' },
   { key: 'year', label: 'Year' },
 ];
+
 const fullDate = new Intl.DateTimeFormat('en-GB', {
   weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
 });
 
-function displayMoney(amounts: CurrencyAmount[], empty = '—') {
-  return amounts.length ? amounts.map(({ amount, currency }) => money(amount, currency)).join(' · ') : empty;
-}
+const shortDate = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+});
 
 function periodFrom(value: string | string[] | undefined): OverviewPeriod {
   return typeof value === 'string' && periods.some((period) => period.key === value)
     ? value as OverviewPeriod : 'month';
-}
-
-function Metric({
-  label, value, detail, href, sparkline, delta, warn = false,
-}: {
-  label: string;
-  value: string | number;
-  detail: string;
-  href: string;
-  sparkline?: number[];
-  delta?: number | null;
-  warn?: boolean;
-}) {
-  return (
-    <Link href={href} className="q-overview-metric q-plain-link">
-      <div className="q-dash-metric-top">
-        <span>{label}</span>
-        {delta !== undefined && delta !== null ? (
-          <span className={delta >= 0 ? 'q-dash-delta q-dash-delta-up' : 'q-dash-delta q-dash-delta-down'}>
-            {delta >= 0 ? `+${delta}%` : `${delta}%`}
-          </span>
-        ) : (
-          <ArrowUpRight size={15} aria-hidden="true" />
-        )}
-      </div>
-      <strong>{value}</strong>
-      <small className={warn ? 'q-warm' : undefined}>{detail}</small>
-      {sparkline && <Sparkline values={sparkline} label={`${label} trend`} />}
-    </Link>
-  );
-}
-
-function pctDelta(current: number, previous: number): number | null {
-  if (previous <= 0) return current > 0 ? 100 : null;
-  return Math.round(((current - previous) / previous) * 100);
 }
 
 export default async function DashboardPage({ searchParams }: {
@@ -99,6 +69,15 @@ export default async function DashboardPage({ searchParams }: {
   const faces = await avatarUrls(who.studioId, activeStaff.map((member) => member.avatarPath));
   const workItems = queue ? buildWorkQueue(queue, shoots, now) : [];
 
+  const todayReading = overview ? sayToday({
+    shoots: overview.today.shoots,
+    receipts: overview.today.receipts.length > 0 ? displayMoney(overview.today.receipts) : null,
+    clientsAdded: overview.today.clientsAdded,
+    ordersPlaced: overview.today.ordersPlaced,
+    deadlines: overview.today.deadlines,
+    requests: overview.today.requests,
+  }) : null;
+
   return (
     <div className="q-page q-page-wide q-dashboard q-overview">
       <header className="q-page-header q-overview-header">
@@ -106,7 +85,9 @@ export default async function DashboardPage({ searchParams }: {
           <p className="q-eyebrow">Studio overview</p>
           <h1 className="q-page-title">Dashboard</h1>
           <p className="q-page-subtitle">
-            <time dateTime={today}>{fullDate.format(new Date(`${today}T00:00:00Z`))}</time>
+            {todayReading ?? (
+              <time dateTime={today}>{fullDate.format(new Date(`${today}T00:00:00Z`))}</time>
+            )}
           </p>
         </div>
         <div className="q-overview-actions">
@@ -128,82 +109,68 @@ export default async function DashboardPage({ searchParams }: {
         </div>
       </header>
 
-      {overview === null ? <p className="q-note q-note-bad">Dashboard readings unavailable</p> : <>
-        <section className="q-overview-metrics" aria-label={`${range.label} headline metrics`}>
-          <Metric
-            label="Receipts"
-            value={displayMoney(overview.receiptsBreakdown.combined)}
-            detail={range.label}
-            href="/payments"
-            sparkline={overview.sparklines.receipts}
-            delta={overview.receiptsBreakdown.deltaPct}
+      {overview === null ? <p className="q-note q-note-bad">Dashboard readings unavailable</p> : (
+        <div className="q-dash-stack">
+          <TodayBand
+            today={today}
+            figures={overview.today}
+            primaryCurrency={overview.primaryCurrency}
+            shoots={shoots}
+            deadlines={deadlines}
           />
-          <Metric
-            label="Open balance"
-            value={displayMoney(overview.payments.outstanding)}
-            detail={`${overview.payments.open} open ${overview.payments.open === 1 ? 'invoice' : 'invoices'}`}
-            href="/payments"
-          />
-          <Metric
-            label="Open bookings"
-            value={overview.bookings.open}
-            detail={`${overview.bookings.scheduled} scheduled · ${overview.bookings.requests} ${overview.bookings.requests === 1 ? 'request' : 'requests'}`}
-            href="/bookings"
-            sparkline={overview.sparklines.bookings}
-            delta={pctDelta(overview.bookings.createdInRange, overview.bookings.previousCreatedInRange)}
-          />
-          <Metric
-            label="Orders to fulfil"
-            value={overview.orders.toFulfil}
-            detail={`${overview.orders.placed} placed · ${overview.orders.unpaid} unpaid`}
-            href="/orders"
-            sparkline={overview.sparklines.orders}
-            delta={pctDelta(overview.orders.placed, overview.orders.previousPlaced)}
-          />
-          <Metric
-            label="Upcoming shoots"
-            value={overview.bookings.nextSeven}
-            detail={overview.bookings.unstaffed > 0
-              ? `${overview.bookings.unstaffed} without crew`
-              : 'All upcoming shoots staffed'}
-            href="/calendar"
-            warn={overview.bookings.unstaffed > 0}
-          />
-        </section>
 
-        <section className="q-dash-analytics" aria-label="Revenue and booking analytics">
-          <RevenueTrendChart
-            buckets={overview.revenueSeries}
-            currency={overview.primaryCurrency}
-            periodLabel={range.label}
-            invoicesTotal={displayMoney(overview.receiptsBreakdown.invoices, money(0, overview.primaryCurrency))}
-            storeTotal={displayMoney(overview.receiptsBreakdown.store, money(0, overview.primaryCurrency))}
-            combinedTotal={displayMoney(overview.receiptsBreakdown.combined, money(0, overview.primaryCurrency))}
-            deltaPct={overview.receiptsBreakdown.deltaPct}
-          />
-          <BookingsBreakdown
-            byStage={overview.bookings.byStage}
-            openCount={overview.bookings.open}
-            requestsCount={overview.bookings.requests}
-          />
-        </section>
+          <section className="q-dash-span12" aria-label="Needs attention">
+            <DashboardWorkTable items={workItems} />
+          </section>
 
-        <section className="q-dash-ops" aria-label="Schedule and studio team">
-          <StudioAgenda today={today} shoots={shoots} deadlines={deadlines} />
+          <DashboardSection model={moneySection(overview)} span={8}>
+            <RevenueTrendChart
+              buckets={overview.revenueSeries}
+              currency={overview.primaryCurrency}
+              periodLabel={range.label}
+              invoicesTotal={displayMoney(overview.receiptsBreakdown.invoices, money(0, overview.primaryCurrency))}
+              storeTotal={displayMoney(overview.receiptsBreakdown.store, money(0, overview.primaryCurrency))}
+              combinedTotal={displayMoney(overview.receiptsBreakdown.combined, money(0, overview.primaryCurrency))}
+              deltaPct={overview.receiptsBreakdown.deltaPct}
+            />
+          </DashboardSection>
 
-          <section className="q-card q-dash-card q-dash-team" aria-labelledby="dash-team-heading">
-            <header className="q-dashboard-panel-head">
-              <div>
-                <h2 className="q-dashboard-heading" id="dash-team-heading">Team</h2>
-                <p className="q-dashboard-caption">
-                  {overview.team.active} active · {overview.team.assigned} upcoming {overview.team.assigned === 1 ? 'assignment' : 'assignments'}
-                </p>
-              </div>
-              <Link className="q-dashboard-section-link" href="/team">
-                <Users size={15} aria-hidden="true" /> Manage
-              </Link>
-            </header>
+          <DashboardSection model={clientsSection(overview)} span={4}>
+            {overview.clients.newest.length === 0 ? (
+              <p className="q-dashboard-empty">No clients</p>
+            ) : (
+              <ul className="q-dash-client-list">
+                {overview.clients.newest.map((client) => (
+                  <li key={client.id}>
+                    <Link href={`/clients/${client.id}`} className="q-dash-client-row q-plain-link">
+                      <PersonAvatar name={client.name ?? '?'} url={null} />
+                      <span className="q-dash-client-meta">
+                        <strong>{client.name ?? 'Client'}</strong>
+                        <span>
+                          Client since{' '}
+                          <time dateTime={client.createdAt}>
+                            {shortDate.format(new Date(client.createdAt))}
+                          </time>
+                        </span>
+                      </span>
+                      <ArrowUpRight size={15} aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </DashboardSection>
 
+          <DashboardSection model={bookingsSection(overview)} span={8}>
+            <BookingsBreakdown
+              byStage={overview.bookings.byStage}
+              openCount={overview.bookings.open}
+              requestsCount={overview.bookings.requests}
+            />
+            <StudioAgenda today={today} shoots={shoots} deadlines={deadlines} />
+          </DashboardSection>
+
+          <DashboardSection model={teamSection(overview)} span={4}>
             {activeStaff.length === 0 ? (
               <p className="q-dashboard-empty">No team members</p>
             ) : (
@@ -226,20 +193,22 @@ export default async function DashboardPage({ searchParams }: {
 
             {overview.bookings.unstaffed > 0 && (
               <p className="q-dash-team-alert">
-                {overview.bookings.unstaffed} upcoming {overview.bookings.unstaffed === 1 ? 'shoot' : 'shoots'} without crew assigned
+                {overview.bookings.unstaffed} upcoming{' '}
+                {overview.bookings.unstaffed === 1 ? 'shoot' : 'shoots'} without crew assigned
               </p>
             )}
-          </section>
-        </section>
+          </DashboardSection>
 
-        <section className="q-dash-work" aria-label="Action queue and activity">
-          <DashboardWorkTable items={workItems} />
-          <div className="q-dash-work-rail">
-            <ActivityBarsChart entries={overview.activity} />
-            <StudioActivityTimeline entries={activity} />
-          </div>
-        </section>
-      </>}
+          <DashboardSection model={galleriesSection(overview)} span={4} />
+
+          <DashboardSection model={activitySection(overview)} span={8}>
+            <div className="q-dash-activity-grid">
+              <ActivityBarsChart entries={overview.activity} />
+              <StudioActivityTimeline entries={activity} />
+            </div>
+          </DashboardSection>
+        </div>
+      )}
     </div>
   );
 }

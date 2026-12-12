@@ -162,6 +162,34 @@ export function sayStanding(d: Dashboard, unstaffed: number | null): string {
   return n === 0 ? 'Nothing outstanding' : `${count(n, 'item', 'items')} outstanding`;
 }
 
+export type TodayReading = {
+  shoots: number;
+  /** Receipts for the day, already formatted, or null when nothing came in. */
+  receipts: string | null;
+  clientsAdded: number;
+  ordersPlaced: number;
+  deadlines: number;
+  requests: number;
+};
+
+/**
+ * The line under the title, for the day itself.
+ *
+ * The period readings answer "how is the month going"; this one answers the
+ * question a studio actually opens the page with. Absences are omitted rather
+ * than read as zeros, and a day with nothing in it says so plainly.
+ */
+export function sayToday(t: TodayReading): string {
+  const parts: string[] = [];
+  if (t.shoots > 0) parts.push(count(t.shoots, 'shoot', 'shoots'));
+  if (t.receipts) parts.push(`${t.receipts} received`);
+  if (t.clientsAdded > 0) parts.push(`${count(t.clientsAdded, 'client', 'clients')} added`);
+  if (t.ordersPlaced > 0) parts.push(count(t.ordersPlaced, 'order', 'orders'));
+  if (t.deadlines > 0) parts.push(count(t.deadlines, 'deadline', 'deadlines'));
+  if (t.requests > 0) parts.push(count(t.requests, 'request', 'requests'));
+  return parts.length > 0 ? parts.join(' · ') : 'Nothing recorded today';
+}
+
 export type WorkQueueCategory = 'request' | 'schedule' | 'crew' | 'gallery' | 'order';
 
 export type WorkQueueItem = {
