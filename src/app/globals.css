@@ -15,26 +15,31 @@
 :root {
   /* Paper, warmest first. */
   --paper: #faf8f4;
-  --paper-2: #f3efe8;
+  --paper-2: #efe8da;
   --card: #ffffff;
-  --hover: #f0ece4;
+  --hover: #e8eee6;
 
-  /* Hairlines, barely there. */
-  --line: #e5dfd4;
-  --line-strong: #d3cabb;
+  /* Hairlines, present enough to separate a surface from the page. */
+  --line: #ddd2bd;
+  --line-strong: #c3b198;
 
   /* Ink. */
   --ink: #1c1a17;
   --ink-dim: #6b655c;
   --ink-faint: #9b948a;
 
-  /* Used sparingly, and warm, because the pictures bring the colour. */
-  --accent: #1c1a17;
+  /*
+   * The accent: deep eucalyptus, the same family the dark palette already
+   * uses at a lighter step. Muted rather than bright, and used sparingly —
+   * emphasis, active states, the one filled button — because photographs
+   * in this software still bring most of the colour.
+   */
+  --accent: #2e5b4c;
   --accent-ink: #faf8f4;
-  --accent-lift: #000000;
+  --accent-lift: #39705c;
   /* The accent at ring strength, for the one card that has been chosen. */
-  --accent-ring: rgba(28, 26, 23, 0.22);
-  --tint: #f6edda;
+  --accent-ring: rgba(46, 91, 76, 0.35);
+  --tint: #e2ece1;
 
   --warn: #a8761f;
   --bad: #a4402f;
@@ -259,7 +264,7 @@ a { color: inherit; }
 .q-sidebar {
   width: 238px; min-width: 238px;
   display: flex; flex-direction: column;
-  background: transparent;
+  background: var(--paper-2);
   border-right: 1px solid var(--line);
   position: sticky; top: 0; height: 100vh;
 }
@@ -278,7 +283,7 @@ a { color: inherit; }
 }
 .q-side-item:hover { color: var(--ink); background: var(--hover); }
 .q-side-item-on { color: var(--ink); font-weight: 500; background: var(--tint); }
-.q-side-item-on svg { opacity: 1; }
+.q-side-item-on svg { opacity: 1; color: var(--accent); }
 .q-side-item svg { width: 16px; height: 16px; flex: none; opacity: 0.6; }
 /*
  * The press, answered in the same frame.
@@ -667,7 +672,11 @@ a { color: inherit; }
 .q-warm { color: var(--warn); }
 .q-eyebrow {
   display: block; font-family: var(--mono); font-size: 0.62rem;
-  letter-spacing: 0.2em; color: var(--ink-faint); margin-top: 5px;
+  letter-spacing: 0.2em; color: color-mix(in srgb, var(--accent) 65%, var(--ink-faint)); margin-top: 5px;
+}
+.q-eyebrow::before {
+  content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 8px;
+  background: var(--accent); vertical-align: 1px;
 }
 .q-plain-link { text-decoration: none; color: inherit; }
 .q-plain-link:hover { color: var(--ink); }
@@ -1144,6 +1153,15 @@ a { color: inherit; }
   color: var(--ink-dim); background: var(--paper-2); border: 1px solid var(--line);
   border-radius: 6px;
 }
+/* An activity marker in its area's tint, from the status palette it already shares. */
+.q-dashboard-event-marker[data-area='Bookings'] { background: var(--status-booked-bg); color: var(--status-booked-fg); border-color: transparent; }
+.q-dashboard-event-marker[data-area='Clients'] { background: var(--status-selected-bg); color: var(--status-selected-fg); border-color: transparent; }
+.q-dashboard-event-marker[data-area='Galleries'] { background: var(--status-completed-bg); color: var(--status-completed-fg); border-color: transparent; }
+.q-dashboard-event-marker[data-area='Payments'] { background: var(--invoice-deposit-bg); color: var(--invoice-deposit-fg); border-color: transparent; }
+.q-dashboard-event-marker[data-area='Orders'] { background: var(--invoice-balance-bg); color: var(--invoice-balance-fg); border-color: transparent; }
+.q-dashboard-event-marker[data-area='Packages'] { background: var(--status-editing-bg); color: var(--status-editing-fg); border-color: transparent; }
+.q-dashboard-event-marker[data-area='Team'] { background: var(--invoice-paid-bg); color: var(--invoice-paid-fg); border-color: transparent; }
+.q-dashboard-event-marker[data-area='Follow-ups'] { background: var(--status-enquiry-bg); color: var(--status-enquiry-fg); border-color: transparent; }
 .q-dashboard-agenda-entry > svg, .q-dashboard-record > svg, .q-dashboard-event-chevron { color: var(--ink-faint); }
 .q-dashboard-row-label { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .q-dashboard .q-dashboard-row-label strong { font-size: .85rem; font-weight: 560; color: var(--ink); }
@@ -1331,6 +1349,13 @@ a { color: inherit; }
 .q-dash-hbar { width: 100%; height: 10px; display: block; }
 .q-dash-hbar-track { fill: var(--paper-2); }
 .q-dash-hbar-fill { fill: var(--accent); }
+/* Each stage bar in its own status colour, as on the calendar and register. */
+.q-dash-stage-row[data-status='enquiry'] .q-dash-hbar-fill { fill: var(--status-enquiry-fg); }
+.q-dash-stage-row[data-status='booked'] .q-dash-hbar-fill { fill: var(--status-booked-fg); }
+.q-dash-stage-row[data-status='selected'] .q-dash-hbar-fill { fill: var(--status-selected-fg); }
+.q-dash-stage-row[data-status='editing'] .q-dash-hbar-fill { fill: var(--status-editing-fg); }
+.q-dash-stage-row[data-status='completed'] .q-dash-hbar-fill { fill: var(--status-completed-fg); }
+.q-dash-stage-row[data-status='delivered'] .q-dash-hbar-fill { fill: var(--status-delivered-bg); }
 .q-dash-stage-count {
   text-align: right; font-size: .82rem; font-weight: 560; font-variant-numeric: tabular-nums;
 }
@@ -1387,7 +1412,7 @@ a { color: inherit; }
 }
 .q-dash-filter-tabs button span { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .q-dash-filter-tabs button.q-dash-filter-on {
-  background: var(--ink); border-color: var(--ink); color: var(--paper);
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
 }
 .q-dash-filter-tabs button.q-dash-filter-on span { color: inherit; opacity: .75; }
 
@@ -1567,9 +1592,32 @@ a { color: inherit; }
 @media (min-width: 72em) {
   .q-dash-today-diary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 28px; }
 }
+.q-dash-bookings-types {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px; align-items: start; min-width: 0;
+}
+.q-dash-occasion-row:nth-child(6n + 1) .q-dash-hbar-fill { fill: var(--status-booked-fg); }
+.q-dash-occasion-row:nth-child(6n + 2) .q-dash-hbar-fill { fill: var(--status-selected-fg); }
+.q-dash-occasion-row:nth-child(6n + 3) .q-dash-hbar-fill { fill: var(--status-editing-fg); }
+.q-dash-occasion-row:nth-child(6n + 4) .q-dash-hbar-fill { fill: var(--status-completed-fg); }
+.q-dash-occasion-row:nth-child(6n + 5) .q-dash-hbar-fill { fill: var(--invoice-balance-fg); }
+.q-dash-occasion-row:nth-child(6n) .q-dash-hbar-fill { fill: var(--status-enquiry-fg); }
+.q-dash-occasion-sub { margin: 4px 0 0; font-size: .78rem; font-weight: 600; color: var(--ink-dim); }
+.q-dash-occasion-upcoming { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.q-dash-occasion-upcoming-row {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+  font-size: .8rem;
+}
+.q-dash-occasion-clients { display: block; margin-top: 1px; font-size: .68rem; line-height: 1.35; color: var(--ink-faint); overflow-wrap: anywhere; }
+.q-dash-occasion-upcoming-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.q-dash-occasion-upcoming-main strong { font-weight: 560; color: var(--ink); overflow-wrap: anywhere; }
+.q-dash-occasion-upcoming-row .q-dash-occasion-upcoming-main > span { font-size: .72rem; color: var(--ink-dim); overflow-wrap: anywhere; white-space: normal; }
+.q-dash-occasion-upcoming-row span { color: var(--ink-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 @media (max-width: 72em) {
   .q-dash-span8, .q-dash-span4 { grid-column: span 12; }
   .q-dash-activity-grid { grid-template-columns: minmax(0, 1fr); }
+  .q-dash-bookings-types { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 36em) {
   .q-dash-readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1784,7 +1832,7 @@ a { color: inherit; }
 }
 .q-clients-filter-chip:hover { border-color: var(--line-strong); color: var(--ink); }
 .q-clients-filter-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.q-clients-filter-chip[aria-pressed='true'] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.q-clients-filter-chip[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .q-clients-count {
   font-family: var(--mono); font-size: .72rem; font-variant-numeric: tabular-nums; color: var(--ink-faint);
 }
@@ -1864,6 +1912,11 @@ a { color: inherit; }
   .q-clients-toolbar { gap: 8px; }
   .q-clients-toolbar-end { margin-left: 0; }
 }
+
+/* ---- Visual upgrade ------------------------------------------------------ */
+/* Table headers sit on the deeper paper step, so a table reads as a surface
+   with a head rather than ruled text. */
+.q-bookings-table th, .q-payments-table th, .q-clients-table th { background: var(--paper-2); }
 
 /* ---- Booking invoices ---------------------------------------------------- */
 
@@ -2146,7 +2199,7 @@ a { color: inherit; }
   margin-bottom: 12px;
   transition: background var(--fast) var(--ease);
 }
-.q-app-mark svg { width: 23px; height: 23px; color: var(--ink); opacity: 0.85; }
+.q-app-mark svg { width: 23px; height: 23px; color: var(--accent); opacity: 0.9; }
 .q-app:hover .q-app-mark svg { opacity: 1; }
 
 .q-app-name { font-size: 0.9375rem; font-weight: 500; color: var(--ink); }
@@ -2188,7 +2241,7 @@ a { color: inherit; }
 .q-btn-primary:hover:not(:disabled) { background: var(--accent-lift); }
 
 .q-btn-secondary { background: transparent; color: var(--ink); border-color: var(--line-strong); }
-.q-btn-secondary:hover:not(:disabled) { border-color: var(--ink); }
+.q-btn-secondary:hover:not(:disabled) { border-color: var(--accent); }
 
 .q-btn-ghost { background: transparent; color: var(--ink-dim); padding-left: 14px; padding-right: 14px; }
 .q-btn-ghost:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
@@ -3326,6 +3379,27 @@ select.q-input:disabled { cursor: default; }
 }
 /* The studio's own words, whole: never truncated, so they wrap instead. */
 .q-cal-who { font-size: 0.78rem; color: var(--ink); overflow-wrap: anywhere; }
+/*
+ * The occasion on a booking line, under the client it is for — in its own
+ * tint, assigned by first appearance in the fetched month (see
+ * occasionTintMap), so types tell apart at a glance and the word always
+ * stays on the pill. The grounds are the status palette's own pairs,
+ * rotated so the booked green comes last — the first type on screen would
+ * otherwise wear the same colour as the Booked tag beside it.
+ */
+.q-cal-occasion {
+  flex: none; padding: 0 6px; border-radius: var(--pill);
+  font-size: 0.68rem; font-weight: 600; line-height: 1.5;
+  background: var(--paper-2); color: var(--ink-dim); overflow-wrap: anywhere;
+}
+.q-cal-occasion[data-tint='0'] { background: var(--status-selected-bg); color: var(--status-selected-fg); }
+.q-cal-occasion[data-tint='1'] { background: var(--status-editing-bg); color: var(--status-editing-fg); }
+.q-cal-occasion[data-tint='2'] { background: var(--status-completed-bg); color: var(--status-completed-fg); }
+.q-cal-occasion[data-tint='3'] { background: var(--invoice-deposit-bg); color: var(--invoice-deposit-fg); }
+.q-cal-occasion[data-tint='4'] { background: var(--invoice-balance-bg); color: var(--invoice-balance-fg); }
+.q-cal-occasion[data-tint='5'] { background: var(--status-enquiry-bg); color: var(--status-enquiry-fg); }
+.q-cal-occasion[data-tint='6'] { background: var(--invoice-unpaid-bg); color: var(--invoice-unpaid-fg); }
+.q-cal-occasion[data-tint='7'] { background: var(--status-booked-bg); color: var(--status-booked-fg); }
 /* Booking status on a calendar line: the picker's word as a coloured tag,
    kept on one line so the name beside it is the thing that wraps. Colour
    comes from the --status-* tokens, restated for dark above; the word
@@ -4527,6 +4601,23 @@ a.q-public-package-studio:hover { text-decoration: underline; }
   font-family: var(--font-display); font-size: 1.1rem;
   color: var(--ink-faint); text-transform: uppercase;
 }
+/*
+ * A bare initial in a muted tint, by name (see PersonAvatar). The six
+ * grounds are the status palette's own pairs, so a face tinted booked-green
+ * reads the same accent family as a Booked tag without inventing new hues.
+ */
+.q-face[data-tint='0'] { background: var(--status-enquiry-bg); border-color: transparent; }
+.q-face[data-tint='0'] .q-face-bare { color: var(--status-enquiry-fg); }
+.q-face[data-tint='1'] { background: var(--status-booked-bg); border-color: transparent; }
+.q-face[data-tint='1'] .q-face-bare { color: var(--status-booked-fg); }
+.q-face[data-tint='2'] { background: var(--status-selected-bg); border-color: transparent; }
+.q-face[data-tint='2'] .q-face-bare { color: var(--status-selected-fg); }
+.q-face[data-tint='3'] { background: var(--status-editing-bg); border-color: transparent; }
+.q-face[data-tint='3'] .q-face-bare { color: var(--status-editing-fg); }
+.q-face[data-tint='4'] { background: var(--status-completed-bg); border-color: transparent; }
+.q-face[data-tint='4'] .q-face-bare { color: var(--status-completed-fg); }
+.q-face[data-tint='5'] { background: var(--invoice-balance-bg); border-color: transparent; }
+.q-face[data-tint='5'] .q-face-bare { color: var(--invoice-balance-fg); }
 .q-face-lg .q-face-bare { font-size: 1.9rem; }
 
 /*

@@ -195,7 +195,7 @@ export function BookingsBreakdown({
         {byStage.map((item) => {
           const pct = item.count > 0 ? Math.max(6, Math.round((item.count / stageMax) * 100)) : 0;
           return (
-            <li key={item.stage} className="q-dash-stage-row">
+            <li key={item.stage} className="q-dash-stage-row" data-status={item.stage}>
               <span className="q-dash-stage-name">{item.label}</span>
               <svg className="q-dash-hbar" viewBox="0 0 180 10" aria-hidden="true">
                 <rect className="q-dash-hbar-track" x={0} y={2} width={180} height={6} rx={3} />
@@ -215,6 +215,92 @@ export function BookingsBreakdown({
           );
         })}
       </ul>
+    </section>
+  );
+}
+
+const occasionDay = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', timeZone: 'UTC',
+});
+
+export function OccasionBreakdown({
+  byOccasion, upcoming, periodLabel,
+}: {
+  byOccasion: { label: string; count: number; clients: string[] }[];
+  upcoming: { label: string; count: number; nextOn: string; clients: string[] }[];
+  periodLabel: string;
+}) {
+  const occasionMax = Math.max(1, ...byOccasion.map((o) => o.count));
+  const names = (clients: string[]): string =>
+    clients.length > 3
+      ? `${clients.slice(0, 3).join(', ')} +${clients.length - 3} more`
+      : clients.join(', ');
+
+  return (
+    <section className="q-card q-dash-card q-dash-occasions" aria-labelledby="dash-occasions-heading">
+      <header className="q-dash-card-head">
+        <div>
+          <p className="q-eyebrow">Occasions</p>
+          <h2 id="dash-occasions-heading" className="q-dashboard-heading">Occasion types</h2>
+          <p className="q-dashboard-caption">{periodLabel} shoots by occasion</p>
+        </div>
+      </header>
+
+      {byOccasion.length === 0 ? (
+        <p className="q-dashboard-empty">No shoots with an occasion in this period</p>
+      ) : (
+        <ul className="q-dash-stage-list q-dash-occasion-list">
+          {byOccasion.map((item) => {
+            const pct = item.count > 0 ? Math.max(6, Math.round((item.count / occasionMax) * 100)) : 0;
+            return (
+              <li key={item.label} className="q-dash-stage-row q-dash-occasion-row">
+                <span className="q-dash-stage-name">
+                  {item.label}
+                  {item.clients.length > 0 && (
+                    <span className="q-dash-occasion-clients">{names(item.clients)}</span>
+                  )}
+                </span>
+                <svg className="q-dash-hbar" viewBox="0 0 180 10" aria-hidden="true">
+                  <rect className="q-dash-hbar-track" x={0} y={2} width={180} height={6} rx={3} />
+                  {pct > 0 && (
+                    <rect
+                      className="q-dash-hbar-fill"
+                      x={0}
+                      y={2}
+                      width={Number(((pct / 100) * 180).toFixed(1))}
+                      height={6}
+                      rx={3}
+                    />
+                  )}
+                </svg>
+                <strong className="q-dash-stage-count">{item.count}</strong>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {upcoming.length > 0 && (
+        <>
+          <h3 className="q-dash-occasion-sub">Coming up · 30 days</h3>
+          <ul className="q-dash-occasion-upcoming">
+            {upcoming.map((item) => (
+              <li key={item.label} className="q-dash-occasion-upcoming-row">
+                <span className="q-dash-occasion-upcoming-main">
+                  <strong>{item.label}</strong>
+                  {item.clients.length > 0 && <span>{names(item.clients)}</span>}
+                </span>
+                <span>
+                  {item.count} ahead · next{' '}
+                  <time dateTime={item.nextOn}>
+                    {occasionDay.format(new Date(`${item.nextOn}T00:00:00Z`))}
+                  </time>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }

@@ -15,7 +15,7 @@ import { money } from '@/weave/store/shape';
 import { whoIsAsking } from '@/weave/studio';
 import { team } from '@/weave/team/actions';
 import { sayLoad, worksHere } from '@/weave/team/shape';
-import { ActivityBarsChart, BookingsBreakdown, RevenueTrendChart } from './DashboardCharts';
+import { ActivityBarsChart, BookingsBreakdown, OccasionBreakdown, RevenueTrendChart } from './DashboardCharts';
 import { DashboardSection } from './DashboardSection';
 import { DashboardWorkTable } from './DashboardWorkTable';
 import { StudioActivityTimeline, StudioAgenda } from './DashboardTimelines';
@@ -162,11 +162,18 @@ export default async function DashboardPage({ searchParams }: {
           </DashboardSection>
 
           <DashboardSection model={bookingsSection(overview)} span={8}>
-            <BookingsBreakdown
-              byStage={overview.bookings.byStage}
-              openCount={overview.bookings.open}
-              requestsCount={overview.bookings.requests}
-            />
+            <div className="q-dash-bookings-types">
+              <BookingsBreakdown
+                byStage={overview.bookings.byStage}
+                openCount={overview.bookings.open}
+                requestsCount={overview.bookings.requests}
+              />
+              <OccasionBreakdown
+                byOccasion={overview.bookings.byOccasion}
+                upcoming={overview.bookings.upcomingOccasions}
+                periodLabel={range.label}
+              />
+            </div>
             <StudioAgenda today={today} shoots={shoots} deadlines={deadlines} />
           </DashboardSection>
 

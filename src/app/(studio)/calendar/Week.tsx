@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { sayKind, type Entry } from '@/weave/calendar/shape';
-import { sayStage } from '@/weave/bookings/shape';
+import { occasionKey, sayStage } from '@/weave/bookings/shape';
 
 /**
  * Seven days, side by side.
@@ -12,10 +12,11 @@ import { sayStage } from '@/weave/bookings/shape';
  *
  * Every line is a door, and the day number starts a booking on that day.
  */
-export function Week({ days, today, entries }: {
+export function Week({ days, today, entries, occasionTints }: {
   days: string[];
   today: string;
   entries: Entry[];
+  occasionTints: ReadonlyMap<string, number>;
 }) {
   return (
     <div className="q-cal">
@@ -58,6 +59,16 @@ export function Week({ days, today, entries }: {
                     {/* The studio's own words, exactly as typed. */}
                     {entry.who ?? entry.what}
                   </span>
+                  {/* The occasion itself, as extra information on the line
+                    * when the name above is the client, not the occasion. */}
+                  {entry.who && entry.occasion && (
+                    <span
+                      className="q-cal-occasion"
+                      data-tint={occasionTints.get(occasionKey(entry.occasion))}
+                    >
+                      {entry.occasion}
+                    </span>
+                  )}
                   {entry.status && (
                     <span className="q-cal-status" data-status={entry.status}>{sayStage(entry.status)}</span>
                   )}

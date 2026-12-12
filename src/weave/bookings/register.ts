@@ -1,6 +1,6 @@
 import {
-  BOOKING_STAGES, sayOccasion, sayStage, sayTurn,
-  type BookingListEntry, type BookingStage, type Turn,
+  BOOKING_STAGES, groupOccasions, occasionKey, sayOccasion, sayStage, sayTurn,
+  type BookingListEntry, type BookingStage, type OccasionCount, type Turn,
 } from './shape';
 
 /**
@@ -21,6 +21,8 @@ export type RegisterFilters = {
   /** Empty means every stage. */
   stages: BookingStage[];
   turn: Turn | 'all';
+  /** Occasion keys (see occasionKey); the empty key is no occasion recorded. Empty means every type. */
+  occasions: string[];
   query: string;
   sort: RegisterSort;
 };
@@ -55,7 +57,7 @@ export function matchesSearch(booking: BookingListEntry, query: string): boolean
   return terms.every((term) => haystack.includes(term));
 }
 
-type Facet = 'schedule' | 'stages' | 'turn';
+type Facet = 'schedule' | 'stages' | 'turn' | 'occasions';
 
 /**
  * The bookings the filters allow. `omit` drops one facet, which is how the
@@ -72,18 +74,21 @@ export function filterBookings(
     if (omit !== 'schedule' && filters.schedule !== 'all' && scheduleOf(booking, today) !== filters.schedule) return false;
     if (omit !== 'stages' && filters.stages.length > 0 && !filters.stages.includes(booking.stage)) return false;
     if (omit !== 'turn' && filters.turn !== 'all' && booking.turn !== filters.turn) return false;
+    if (omit !== 'occasions' && filters.occasions.length > 0 && !filters.occasions.includes(occasionKey(booking.occasion))) return false;
     return matchesSearch(booking, filters.query);
   });
 }
 
 export function hasActiveFilters(filters: RegisterFilters): boolean {
-  return filters.schedule !== 'all' || filters.stages.length > 0 || filters.turn !== 'all' || filters.query.trim() !== '';
+  return filters.schedule !== 'all' || filters.stages.length > 0 || filters.turn !== 'all'
+    || filters.occasions.length > 0 || filters.query.trim() !== '';
 }
 
 export type FacetCounts = {
   schedule: Record<ScheduleView, number>;
   stages: Record<BookingStage, number>;
   turns: Record<Turn, number>;
+  occasions: Record<string, number>;
 };
 
 export function facetCounts(
@@ -94,6 +99,7 @@ export function facetCounts(
   const scheduleBase = filterBookings(bookings, filters, today, 'schedule');
   const stageBase = filterBookings(bookings, filters, today, 'stages');
   const turnBase = filterBookings(bookings, filters, today, 'turn');
+  const occasionBase = filterBookings(bookings, filters, today, 'occasions');
 
   const schedule: Record<ScheduleView, number> = {
     all: scheduleBase.length,
@@ -109,8 +115,57 @@ export function facetCounts(
       (value) => [value, turnBase.filter((b) => b.turn === value).length],
     ),
   ) as Record<Turn, number>;
+  const occasions = Object.fromEntries(
+    occasionFacetsFrom(occasionBase, [], Number.POSITIVE_INFINITY).map((f) => [f.key, f.count]),
+  ) as Record<string, number>;
 
-  return { schedule, stages, turns };
+  return { schedule, stages, turns, occasions };
+}
+
+/** Facets for one counted base set: the types present, plus the absence when there is one. */
+function occasionFacetsFrom(base: BookingListEntry[], selected: string[], limit: number): OccasionCount[] {
+  const typed = groupOccasions(base);
+  const none = base.filter((b) => occasionKey(b.occasion) === '').length;
+  const all = none > 0
+    ? [...typed, { key: '', label: 'No occasion given', count: none }].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    : typed;
+  const chosen = new Set(selected);
+  const top = all.slice(0, limit);
+  const extra = all.filter((f) => chosen.has(f.key) && !top.some((t) => t.key === f.key));
+  return [...top, ...extra];
+}
+
+/**
+ * The occasion types worth a chip: the most-booked types in the set the
+ * other filters allow, with any selected type kept even below the cut.
+ */
+export function occasionFacets(
+  bookings: BookingListEntry[],
+  filters: RegisterFilters,
+  today: string,
+  limit = 8,
+): OccasionCount[] {
+  const base = filterBookings(bookings, filters, today, 'occasions');
+  return occasionFacetsFrom(base, filters.occasions, limit);
+}
+
+/** The occasion types ahead in the next thirty days, most imminent first. */
+export function upcomingOccasions(
+  bookings: BookingListEntry[],
+  today: string,
+  withinDays = 30,
+): { label: string; count: number; nextOn: string }[] {
+  const through = new Date(`${today}T00:00:00Z`);
+  through.setUTCDate(through.getUTCDate() + withinDays - 1);
+  const throughDay = through.toISOString().slice(0, 10);
+  const soon = bookings.filter((b) => b.on && b.on >= today && b.on <= throughDay);
+  return groupOccasions(soon)
+    .map((group) => ({
+      label: group.label,
+      count: group.count,
+      nextOn: soon.filter((b) => occasionKey(b.occasion) === group.key).map((b) => b.on!).sort()[0],
+    }))
+    .sort((a, b) => a.nextOn.localeCompare(b.nextOn) || b.count - a.count);
 }
 
 function compareDay(a: BookingListEntry, b: BookingListEntry, direction: 1 | -1): number {

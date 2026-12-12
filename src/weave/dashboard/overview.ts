@@ -1,6 +1,9 @@
 import 'server-only';
 
-import { BOOKING_STAGES, type BookingStage, type Turn } from '@/weave/bookings/shape';
+import {
+  BOOKING_STAGES, groupOccasions, occasionKey,
+  type BookingStage, type Turn,
+} from '@/weave/bookings/shape';
 import { weave as db } from '@/weave/db';
 import { invoiceBalance } from '@/weave/payments/shape';
 import { orderOwed } from '@/weave/store/shape';
@@ -44,6 +47,10 @@ export type StudioOverview = {
     createdInRange: number;
     previousCreatedInRange: number;
     byStage: StageBreakdownItem[];
+    /** Types of occasion among the period's scheduled shoots, most-booked first, with their clients. */
+    byOccasion: { label: string; count: number; clients: string[] }[];
+    /** Types of occasion in the next thirty days, most imminent first, with their clients. */
+    upcomingOccasions: { label: string; count: number; nextOn: string; clients: string[] }[];
   };
   clients: {
     total: number; new: number; repeat: number; awaiting: number;
@@ -219,7 +226,7 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
   const previousRange = previousOverviewRange(range.key, today);
 
   const [bookings, people, galleries, selections, invoices, receipts, orders, priceLists, products, variants, packages, deliverables, automations, sends, events] = await Promise.all([
-    db.from('bookings').select('id, client_id, created_at, requested_at, accepted_at, declined_at, scheduled_for, turn, stage, crew:crew(id)')
+    db.from('bookings').select('id, client_id, created_at, requested_at, accepted_at, declined_at, scheduled_for, turn, stage, occasion, crew:crew(id)')
       .eq('studio_id', studio),
     db.from('people').select('id, name, created_at, joined_at, left_at, role').eq('studio_id', studio),
     db.from('galleries').select('id, created_at, shared_at, expires_on').eq('studio_id', studio),
@@ -249,7 +256,7 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
   const bookingRows = (bookings.data ?? []) as unknown as {
     id: string; client_id: string | null; created_at: string; requested_at: string | null;
     accepted_at: string | null; declined_at: string | null; scheduled_for: string | null;
-    turn: Turn; stage: BookingStage; crew: { id: string }[] | null;
+    turn: Turn; stage: BookingStage; occasion: string | null; crew: { id: string }[] | null;
   }[];
   const clientIds = new Set(bookingRows.flatMap((booking) => booking.client_id ? [booking.client_id] : []));
   const peopleRows = (people.data ?? []) as { id: string; name: string | null; created_at: string; joined_at: string | null; left_at: string | null; role: string | null }[];
@@ -269,6 +276,56 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
     label,
     count: activeNonDeclined.filter((booking) => booking.stage === value).length,
   }));
+
+  /*
+   * Types of occasion, in the studio's own words grouped by occasionKey.
+   * In the period means shoots scheduled inside it; upcoming means the
+   * next thirty days from today, whichever period is selected.
+   */
+  /*
+   * The clients behind an occasion type, in the order their shoots fall.
+   * A type without its people is a statistic; a user scanning the dashboard
+   * is deciding whose wedding to call about, not admiring a count.
+   */
+  const nameById = new Map(peopleRows.map((person) => [person.id, person.name]));
+  const clientsOf = (rows: typeof bookingRows): string[] => {
+    const names: string[] = [];
+    for (const row of rows) {
+      const name = row.client_id ? nameById.get(row.client_id) : null;
+      if (name && !names.includes(name)) names.push(name);
+    }
+    return names;
+  };
+  const byOccasion = groupOccasions(scheduledInRange)
+    .slice(0, 6)
+    .map(({ key, label, count }) => ({
+      label,
+      count,
+      clients: clientsOf(
+        scheduledInRange
+          .filter((booking) => occasionKey(booking.occasion) === key)
+          .sort((a, b) => (b.scheduled_for ?? '').localeCompare(a.scheduled_for ?? '')),
+      ),
+    }));
+  const nextThirty = dateAt(today, 29);
+  const soonBookings = currentBookings.filter((booking) =>
+    Boolean(booking.scheduled_for && booking.scheduled_for >= today && booking.scheduled_for <= nextThirty));
+  const upcomingOccasions = groupOccasions(soonBookings)
+    .map((group) => ({
+      label: group.label,
+      count: group.count,
+      nextOn: soonBookings
+        .filter((booking) => occasionKey(booking.occasion) === group.key)
+        .map((booking) => booking.scheduled_for!)
+        .sort()[0],
+      clients: clientsOf(
+        soonBookings
+          .filter((booking) => occasionKey(booking.occasion) === group.key)
+          .sort((a, b) => (a.scheduled_for ?? '').localeCompare(b.scheduled_for ?? '')),
+      ),
+    }))
+    .sort((a, b) => a.nextOn.localeCompare(b.nextOn) || b.count - a.count)
+    .slice(0, 6);
 
   const galleryRows = (galleries.data ?? []) as { id: string; created_at: string; shared_at: string | null; expires_on: string | null }[];
   const selectionRows = (selections.data ?? []) as { id: string; due_on: string | null; submitted_at: string | null; kind: string }[];
@@ -402,6 +459,8 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
       createdInRange: bookingRows.filter((booking) => booking.declined_at === null && inRange(booking.created_at, range)).length,
       previousCreatedInRange: bookingRows.filter((booking) => booking.declined_at === null && inSpan(booking.created_at, previousRange.from, previousRange.through)).length,
       byStage,
+      byOccasion,
+      upcomingOccasions,
     },
     clients: {
       total: clientRows.length,

@@ -120,7 +120,7 @@ export function StudioActivityTimeline({ entries }: { entries: StudioActivity[] 
               return (
                 <details key={entry.id} className="q-dashboard-event">
                   <summary>
-                    <span className="q-dashboard-event-marker"><Icon size={15} aria-hidden="true" /></span>
+                    <span className="q-dashboard-event-marker" data-area={entry.area}><Icon size={15} aria-hidden="true" /></span>
                     <span className="q-dashboard-row-label">
                       <span className="q-dashboard-event-area">
                         <span>{entry.area}</span> · <time dateTime={entry.at}>{shortDay.format(new Date(entry.at))}</time>

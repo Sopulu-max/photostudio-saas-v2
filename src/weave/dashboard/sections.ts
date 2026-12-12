@@ -95,8 +95,13 @@ export function moneySection(overview: StudioOverview): DashboardSectionModel {
   };
 }
 
+const occasionDay = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', timeZone: 'UTC',
+});
+
 export function bookingsSection(overview: StudioOverview): DashboardSectionModel {
   const { bookings, today, range } = overview;
+  const nextOccasion = bookings.upcomingOccasions[0];
   return {
     id: 'dash-bookings-heading',
     eyebrow: 'Bookings',
@@ -124,6 +129,13 @@ export function bookingsSection(overview: StudioOverview): DashboardSectionModel
         value: String(bookings.nextSeven),
         detail: count(bookings.unstaffed, 'shoot', 'shoots') + ' without crew',
         warn: bookings.unstaffed > 0,
+      },
+      {
+        label: 'Next occasion',
+        value: nextOccasion?.label ?? 'None ahead',
+        detail: nextOccasion
+          ? `Next on ${occasionDay.format(new Date(`${nextOccasion.nextOn}T00:00:00Z`))}`
+          : 'Nothing dated in 30 days',
       },
       {
         label: 'No date set',

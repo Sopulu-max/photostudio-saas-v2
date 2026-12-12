@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { sayKind, type Entry } from '@/weave/calendar/shape';
-import { sayStage } from '@/weave/bookings/shape';
+import { occasionKey, sayStage } from '@/weave/bookings/shape';
 
 /**
  * The month, as a studio holds it.
@@ -14,11 +14,12 @@ import { sayStage } from '@/weave/bookings/shape';
  * gallery, the follow-up. A calendar that can only be looked at is a wall
  * chart.
  */
-export function Month({ weeks, month, today, entries }: {
+export function Month({ weeks, month, today, entries, occasionTints }: {
   weeks: string[][];
   month: number;
   today: string;
   entries: Entry[];
+  occasionTints: ReadonlyMap<string, number>;
 }) {
   const onDay = (day: string) => entries.filter((e) => e.on === day);
 
@@ -72,6 +73,16 @@ export function Month({ weeks, month, today, entries }: {
                       {/* The studio's own words, exactly as typed. */}
                       {entry.who ?? entry.what}
                     </span>
+                    {/* The occasion itself, as extra information on the line
+                      * when the name above is the client, not the occasion. */}
+                    {entry.who && entry.occasion && (
+                      <span
+                        className="q-cal-occasion"
+                        data-tint={occasionTints.get(occasionKey(entry.occasion))}
+                      >
+                        {entry.occasion}
+                      </span>
+                    )}
                     {entry.status && (
                       <span className="q-cal-status" data-status={entry.status}>{sayStage(entry.status)}</span>
                     )}

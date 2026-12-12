@@ -209,7 +209,7 @@ it('derives revenue series, period deltas, and booking stage/turn breakdowns for
   });
 
   const { data: bookings } = await db.from('bookings').insert([
-    { studio_id: studioId, occasion: 'November portrait', accepted_at: '2026-11-05T10:00:00Z', turn: 'scheduled', stage: 'booked' },
+    { studio_id: studioId, occasion: 'November portrait', accepted_at: '2026-11-05T10:00:00Z', turn: 'scheduled', stage: 'booked', scheduled_for: '2026-11-20' },
     { studio_id: studioId, occasion: 'November edit', accepted_at: '2026-11-10T10:00:00Z', turn: 'us', stage: 'editing' },
     { studio_id: studioId, occasion: 'Pending enquiry', requested_at: '2026-11-12T10:00:00Z', turn: 'us', stage: 'enquiry' },
     { studio_id: otherStudioId, occasion: 'Other studio booking', accepted_at: '2026-11-05T10:00:00Z', turn: 'done', stage: 'delivered' },
@@ -253,6 +253,8 @@ it('derives revenue series, period deltas, and booking stage/turn breakdowns for
   expect(month!.bookings.byStage.find((s) => s.stage === 'editing')?.count).toBe(1);
   expect(month!.bookings.byStage.find((s) => s.stage === 'enquiry')?.count).toBe(1);
   expect(month!.bookings.byStage.find((s) => s.stage === 'delivered')?.count).toBe(0);
+  expect(month!.bookings.byOccasion).toEqual([{ label: 'November portrait', count: 1, clients: [] }]);
+  expect(month!.bookings.upcomingOccasions).toEqual([]);
 
   const year = await studioOverview(overviewRange('year', '2026-11-25'), '2026-11-25');
   expect(year!.revenueSeries).toHaveLength(11);

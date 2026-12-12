@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { sayTurn, type BookingListEntry } from '@/weave/bookings/shape';
+import {
+  groupOccasions, occasionKey, sayTurn, type BookingListEntry,
+} from '@/weave/bookings/shape';
 import {
   applyRegisterFilters, boardColumns, facetCounts, filterBookings, groupAgenda,
-  hasActiveFilters, matchesSearch, occasionText, orderBookings, scheduleOf, turnMarker,
+  hasActiveFilters, matchesSearch, occasionFacets, occasionText, orderBookings,
+  scheduleOf, turnMarker, upcomingOccasions,
   type RegisterFilters,
 } from '@/weave/bookings/register';
 
@@ -22,7 +25,7 @@ const booking = (over: Partial<BookingListEntry> = {}): BookingListEntry => ({
 });
 
 const filters = (over: Partial<RegisterFilters> = {}): RegisterFilters => ({
-  schedule: 'all', stages: [], turn: 'all', query: '', sort: 'soonest', ...over,
+  schedule: 'all', stages: [], turn: 'all', occasions: [], query: '', sort: 'soonest', ...over,
 });
 
 describe('sayTurn', () => {
@@ -31,6 +34,63 @@ describe('sayTurn', () => {
     expect(sayTurn('them')).toBe('Client');
     expect(sayTurn('scheduled')).toBe('Scheduled');
     expect(sayTurn('done')).toBe('Done');
+  });
+});
+
+describe('occasion types', () => {
+  it('merges spellings of the same occasion, keeping the most-used one', () => {
+    expect(occasionKey('  Wedding  ')).toBe('wedding');
+    expect(occasionKey(null)).toBe('');
+    const groups = groupOccasions([
+      { occasion: 'Wedding' }, { occasion: 'wedding' }, { occasion: 'Wedding' },
+      { occasion: 'Birthday' }, { occasion: null }, { occasion: '  ' },
+    ]);
+    expect(groups).toEqual([
+      { key: 'wedding', label: 'Wedding', count: 3 },
+      { key: 'birthday', label: 'Birthday', count: 1 },
+    ]);
+  });
+
+  it('filters by occasion type, composed with the other facets', () => {
+    const rows = [
+      booking({ id: 'a', occasion: 'Wedding', stage: 'booked' }),
+      booking({ id: 'b', occasion: 'wedding', stage: 'editing' }),
+      booking({ id: 'c', occasion: 'Birthday', stage: 'booked' }),
+      booking({ id: 'd', occasion: null, stage: 'booked' }),
+    ];
+    const got = filterBookings(rows, filters({ occasions: ['wedding'], stages: ['booked'] }), today);
+    expect(got.map((r) => r.id)).toEqual(['a']);
+
+    const counts = facetCounts(rows, filters({ occasions: ['wedding'] }), today);
+    expect(counts.occasions.wedding).toBe(2);
+    expect(counts.occasions.birthday).toBe(1);
+    expect(counts.occasions['']).toBe(1);
+  });
+
+  it('keeps a selected occasion below the chip cut', () => {
+    const rows = Array.from({ length: 10 }, (_, i) => i)
+      .flatMap((i) => [
+        booking({ id: `r${i}a`, occasion: `Type ${i}` }),
+        booking({ id: `r${i}b`, occasion: `Type ${i}` }),
+      ]);
+    rows.push(booking({ id: 'rare', occasion: 'Rare' }));
+    const facets = occasionFacets(rows, filters({ occasions: ['rare'] }), today, 8);
+    expect(facets).toHaveLength(9);
+    expect(facets[facets.length - 1]).toMatchObject({ key: 'rare', label: 'Rare' });
+  });
+
+  it('names the occasion types coming up in the next thirty days', () => {
+    const rows = [
+      booking({ id: 'a', occasion: 'Wedding', on: '2026-12-20' }),
+      booking({ id: 'b', occasion: 'Birthday', on: '2026-12-15' }),
+      booking({ id: 'c', occasion: 'Wedding', on: '2026-12-18' }),
+      booking({ id: 'd', occasion: 'Portrait', on: '2027-02-01' }),
+      booking({ id: 'e', occasion: 'Wedding', on: '2026-12-01' }),
+    ];
+    expect(upcomingOccasions(rows, today)).toEqual([
+      { label: 'Birthday', count: 1, nextOn: '2026-12-15' },
+      { label: 'Wedding', count: 2, nextOn: '2026-12-18' },
+    ]);
   });
 });
 

@@ -218,6 +218,55 @@ export function sayOccasion(
 }
 
 /**
+ * An occasion as a grouping key: trimmed, lower-cased, spaces collapsed.
+ *
+ * Occasions are the studio's own free words, never a fixed list — but
+ * "Wedding" and "wedding " are plainly the same type of occasion, and
+ * counting them apart would split one fact into two. The key merges them;
+ * the label shown is the studio's most-used spelling (see groupOccasions).
+ * Absent occasions key to the empty string.
+ */
+export function occasionKey(occasion: string | null): string {
+  return occasion?.trim().toLowerCase().replace(/\s+/g, ' ') ?? '';
+}
+
+export type OccasionCount = { key: string; label: string; count: number };
+
+/**
+ * Bookings counted by type of occasion, most-booked first.
+ *
+ * Bookings with no occasion recorded are not a type and are left out —
+ * callers that need that absence count it beside this, as the bookings
+ * register does with its "No occasion given" facet.
+ */
+export function groupOccasions(rows: { occasion: string | null }[]): OccasionCount[] {
+  const groups = new Map<string, { count: number; spellings: Map<string, number> }>();
+  for (const row of rows) {
+    const label = row.occasion?.trim() ?? '';
+    if (!label) continue;
+    const key = occasionKey(row.occasion);
+    let group = groups.get(key);
+    if (!group) {
+      group = { count: 0, spellings: new Map() };
+      groups.set(key, group);
+    }
+    group.count += 1;
+    group.spellings.set(label, (group.spellings.get(label) ?? 0) + 1);
+  }
+
+  return [...groups.entries()]
+    .map(([key, group]) => {
+      let label = key;
+      let best = 0;
+      for (const [spelling, n] of group.spellings) {
+        if (n > best) { best = n; label = spelling; }
+      }
+      return { key, label, count: group.count };
+    })
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+
+/**
  * What the studio holds, said as a statement.
  *
  * Leads with the absence when there is one. A booking agreed and never given

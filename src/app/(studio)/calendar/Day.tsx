@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { sayKind, type Entry } from '@/weave/calendar/shape';
-import { sayStage } from '@/weave/bookings/shape';
+import { occasionKey, sayStage } from '@/weave/bookings/shape';
 
 /**
  * One day, in full.
@@ -14,7 +14,11 @@ import { sayStage } from '@/weave/bookings/shape';
  * rather than being given an invented hour — the studio has not said when,
  * and pretending otherwise would put a thing on the clock that is not on it.
  */
-export function Day({ day, entries }: { day: string; entries: Entry[] }) {
+export function Day({ day, entries, occasionTints }: {
+  day: string;
+  entries: Entry[];
+  occasionTints: ReadonlyMap<string, number>;
+}) {
   const timed = entries.filter((e) => e.at);
   const untimed = entries.filter((e) => !e.at);
 
@@ -39,7 +43,14 @@ export function Day({ day, entries }: { day: string; entries: Entry[] }) {
           {entry.status && (
             <> · <span className="q-cal-status" data-status={entry.status}>Status: {sayStage(entry.status)}</span></>
           )}
-          {entry.who && entry.what !== entry.who ? ` · ${entry.what}` : ''}
+          {entry.who && entry.occasion && (
+            <> · <span
+              className="q-cal-occasion"
+              data-tint={occasionTints.get(occasionKey(entry.occasion))}
+            >
+              {entry.occasion}
+            </span></>
+          )}
         </span>
         {entry.crew.length > 0 && (
           <span className="q-meta-sm">{entry.crew.join(', ')}</span>

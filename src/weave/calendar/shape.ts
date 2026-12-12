@@ -1,4 +1,4 @@
-import type { BookingStage } from '@/weave/bookings/shape';
+import { occasionKey, type BookingStage } from '@/weave/bookings/shape';
 
 /**
  * The month a studio holds in its head.
@@ -34,6 +34,13 @@ export type Entry = {
   at: string | null;
   /** The studio's own words, shown exactly as typed. */
   what: string;
+  /**
+   * The booking's occasion, exactly as typed — or null when the booking has
+   * none, and on every line that is not a booking. Kept apart from `what`
+   * because `what` falls back to a display word ("Booking", "Asked for")
+   * when there is no occasion, and a fallback cannot be grouped honestly.
+   */
+  occasion: string | null;
   who: string | null;
   /**
    * Booking status, on lines that are bookings — a shoot, its occasion, a day
@@ -239,6 +246,25 @@ export function saySpan(entries: Entry[]): string {
   const said = `${shoots} ${shoots === 1 ? 'shoot' : 'shoots'}`;
   if (rest === 0) return `${said}.`;
   return `${said}, ${rest} ${rest === 1 ? 'other thing' : 'other things'} due.`;
+}
+
+/**
+ * A tint index per occasion type, by first appearance in the entries.
+ *
+ * Colour on a calendar line has to tell types apart at a glance, which a
+ * hash cannot promise — two types landing on one colour reads as one type.
+ * Assigning in the order types first appear keeps every type on screen a
+ * different colour (up to the eight the palette holds, then it wraps).
+ * Keyed by occasionKey, so spellings of one type share its colour.
+ */
+export function occasionTintMap(entries: Entry[]): Map<string, number> {
+  const tints = new Map<string, number>();
+  for (const entry of entries) {
+    if (!entry.occasion) continue;
+    const key = occasionKey(entry.occasion);
+    if (!tints.has(key)) tints.set(key, tints.size % 8);
+  }
+  return tints;
 }
 
 /** The days a span covers, inclusive. */

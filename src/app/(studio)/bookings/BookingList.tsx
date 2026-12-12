@@ -7,7 +7,7 @@ import {
   type BookingListEntry, type BookingStage, type Turn,
 } from '@/weave/bookings/shape';
 import {
-  SCHEDULE_VIEWS, applyRegisterFilters, facetCounts, hasActiveFilters,
+  SCHEDULE_VIEWS, applyRegisterFilters, facetCounts, hasActiveFilters, occasionFacets,
   type RegisterFilters, type RegisterSort, type ScheduleView,
 } from '@/weave/bookings/register';
 import { BookingAgenda } from './BookingAgenda';
@@ -36,16 +36,18 @@ export function BookingList({ bookings, today }: { bookings: BookingListEntry[];
   const [schedule, setSchedule] = useState<ScheduleView>('all');
   const [stages, setStages] = useState<BookingStage[]>([]);
   const [turn, setTurn] = useState<Turn | 'all'>('all');
+  const [occasions, setOccasions] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<RegisterSort>('soonest');
   const [display, setDisplay] = useState<DisplayView>('agenda');
   const [limit, setLimit] = useState(pageSize);
 
   const filters = useMemo<RegisterFilters>(
-    () => ({ schedule, stages, turn, query, sort }),
-    [schedule, stages, turn, query, sort],
+    () => ({ schedule, stages, turn, occasions, query, sort }),
+    [schedule, stages, turn, occasions, query, sort],
   );
   const counts = useMemo(() => facetCounts(bookings, filters, today), [bookings, filters, today]);
+  const occasionChips = useMemo(() => occasionFacets(bookings, filters, today), [bookings, filters, today]);
   const matches = useMemo(() => applyRegisterFilters(bookings, filters, today), [bookings, filters, today]);
   const filtered = hasActiveFilters(filters);
 
@@ -60,10 +62,16 @@ export function BookingList({ bookings, today }: { bookings: BookingListEntry[];
     resetLimit();
   }
 
+  function toggleOccasion(key: string) {
+    setOccasions((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+    resetLimit();
+  }
+
   function clearFilters() {
     setSchedule('all');
     setStages([]);
     setTurn('all');
+    setOccasions([]);
     setQuery('');
     resetLimit();
   }
@@ -138,6 +146,24 @@ export function BookingList({ bookings, today }: { bookings: BookingListEntry[];
             ))}
           </div>
         </div>
+
+        {occasionChips.length > 0 && (
+          <div className="q-bookings-facet">
+            <span className="q-bookings-facet-label">Occasion</span>
+            <div role="group" aria-label="Occasion filters" className="q-bookings-filters">
+              {occasionChips.map(({ key, label }) => (
+                <button
+                  type="button" key={key || 'none'}
+                  aria-pressed={occasions.includes(key)}
+                  aria-label={`${label}, ${counts.occasions[key] ?? 0} bookings`}
+                  onClick={() => toggleOccasion(key)}
+                >
+                  {label}<span className="q-bookings-count">{counts.occasions[key] ?? 0}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="q-bookings-toolbar-end">
           <label className="q-bookings-sort">

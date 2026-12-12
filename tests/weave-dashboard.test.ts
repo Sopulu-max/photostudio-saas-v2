@@ -146,7 +146,7 @@ function overview(over: Partial<StudioOverview> = {}): StudioOverview {
     primaryCurrency: 'NGN',
     bookings: {
       open: 0, requests: 0, scheduled: 0, undated: 0, nextSeven: 0, unstaffed: 0,
-      createdInRange: 0, previousCreatedInRange: 0, byStage: [],
+      createdInRange: 0, previousCreatedInRange: 0, byStage: [], byOccasion: [], upcomingOccasions: [],
     },
     clients: { total: 0, new: 0, repeat: 0, awaiting: 0, newest: [] },
     today: {
@@ -192,12 +192,15 @@ describe('module sections', () => {
     const model = bookingsSection(overview({
       bookings: {
         open: 18, requests: 2, scheduled: 9, undated: 3, nextSeven: 4, unstaffed: 1,
-        createdInRange: 5, previousCreatedInRange: 3, byStage: [],
+        createdInRange: 5, previousCreatedInRange: 3, byStage: [], byOccasion: [],
+        upcomingOccasions: [{ label: 'Wedding', count: 2, nextOn: '2026-12-20', clients: ['Adaeze Okafor'] }],
       },
     }));
     expect(model.reading).toBe('18 open bookings · 2 requests');
     expect(model.readings.find((r) => r.label === 'Next seven days')).toMatchObject({ value: '4', warn: true });
     expect(model.readings.find((r) => r.label === 'Shoots today')).toMatchObject({ value: '0' });
+    expect(model.readings.find((r) => r.label === 'Next occasion'))
+      .toMatchObject({ value: 'Wedding', detail: 'Next on 20 Dec' });
   });
 
   it('clients warns only when an answer is owed', () => {

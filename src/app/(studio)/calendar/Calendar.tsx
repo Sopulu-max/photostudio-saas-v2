@@ -3,7 +3,8 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import {
-  daysOf, doubledIn, rangeOf, sayDoubled, saySpan, step, titleOf, weeksOf,
+  daysOf, doubledIn, occasionTintMap, rangeOf, sayDoubled, saySpan, step,
+  titleOf, weeksOf,
   type Entry, type View,
 } from '@/weave/calendar/shape';
 import { Month } from './Month';
@@ -77,7 +78,9 @@ export function Calendar({ entries, from, to, view: initialView, anchor: initial
     : e.on >= span.from && e.on <= span.to));
 
   const named = titleOf(view, anchor);
+
   const doubled = sayDoubled(doubledIn(counted));
+  const occasionTints = occasionTintMap(entries);
 
   return (
     <div className="q-page">
@@ -155,14 +158,15 @@ export function Calendar({ entries, from, to, view: initialView, anchor: initial
           month={Number(anchor.slice(5, 7)) - 1}
           today={today}
           entries={entries}
+          occasionTints={occasionTints}
         />
       )}
 
       {view === 'week' && (
-        <Week days={daysOf(span.from, span.to)} today={today} entries={entries} />
+        <Week days={daysOf(span.from, span.to)} today={today} entries={entries} occasionTints={occasionTints} />
       )}
 
-      {view === 'day' && <Day day={anchor} entries={entries} />}
+      {view === 'day' && <Day day={anchor} entries={entries} occasionTints={occasionTints} />}
     </div>
   );
 }

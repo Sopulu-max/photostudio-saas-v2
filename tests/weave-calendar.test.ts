@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  daysOf, isView, rangeOf, saySpan, step, titleOf, weeksOf, type Entry,
+  daysOf, isView, occasionTintMap, rangeOf, saySpan, step, titleOf, weeksOf, type Entry,
 } from '@/weave/calendar/shape';
 import { sayStage } from '@/weave/bookings/shape';
 
@@ -12,8 +12,27 @@ import { sayStage } from '@/weave/bookings/shape';
  * the month would be this arithmetic, not the data.
  */
 const entry = (over: Partial<Entry> = {}): Entry => ({
-  kind: 'shoot', on: '2026-12-13', at: null, what: 'Wedding',
+  kind: 'shoot', on: '2026-12-13', at: null, what: 'Wedding', occasion: 'Wedding',
   who: 'Adaeze Okafor', status: null, crew: [], href: '/bookings/x', ...over,
+});
+
+describe('occasion tints', () => {
+  it('tints each type by first appearance, spellings sharing one colour', () => {
+    const tints = occasionTintMap([
+      entry({ occasion: 'Birthday' }),
+      entry({ occasion: 'wedding' }),
+      entry({ occasion: 'Birthday' }),
+      entry({ occasion: null, kind: 'closes', who: null }),
+    ]);
+    expect(tints.get('birthday')).toBe(0);
+    expect(tints.get('wedding')).toBe(1);
+    expect(tints.size).toBe(2);
+  });
+
+  it('wraps after eight types', () => {
+    const many = Array.from({ length: 9 }, (_, i) => entry({ occasion: `Type ${i}` }));
+    expect(occasionTintMap(many).get('type 8')).toBe(0);
+  });
 });
 
 describe('which view', () => {
