@@ -8,12 +8,6 @@ const OCCASIONS = [
   'Anniversary', 'Product Photography',
 ];
 
-const ROLES = [
-  'Photographer', 'Second Shooter', 'Videographer', 'Retoucher',
-  'Photography Assistant', 'Video Editor', 'Producer', 'Studio Manager',
-  'Lighting Technician', 'Digital Technician',
-];
-
 const HISTORY_LIMIT = 250;
 
 function withHistory(defaults: string[], history: (string | null)[]): string[] {
@@ -38,16 +32,3 @@ export async function occasionSuggestions(studioId: string): Promise<string[]> {
   return withHistory(OCCASIONS, data?.map(({ occasion }) => occasion) ?? []);
 }
 
-export async function roleSuggestions(studioId: string): Promise<string[]> {
-  const { data, error } = await db.from('people')
-    .select('role')
-    .eq('studio_id', studioId)
-    .not('joined_at', 'is', null)
-    .not('role', 'is', null)
-    .order('updated_at', { ascending: false })
-    .order('id')
-    .limit(HISTORY_LIMIT);
-
-  if (error) console.error('Could not read recent team roles:', error.code);
-  return withHistory(ROLES, data?.map(({ role }) => role) ?? []);
-}

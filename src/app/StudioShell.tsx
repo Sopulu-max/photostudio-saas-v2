@@ -1,7 +1,7 @@
-import Link from 'next/link';
 import { signOut } from '@/weave/account/actions';
 import { ThemeToggle } from '@/components/Theme';
-import { SideNav } from './SideNav';
+import { OrgMenu } from '@/components/OrgMenu';
+import { SettingsLink, SideNav } from './SideNav';
 
 /**
  * The studio's shell: a sidebar and a page beside it.
@@ -12,18 +12,16 @@ import { SideNav } from './SideNav';
  * none of them should carry a studio's furniture.
  */
 export function StudioShell({
-  studioName, children,
+  studioName, logoUrl = null, children,
 }: {
   studioName: string;
+  logoUrl?: string | null;
   children: React.ReactNode;
 }) {
   return (
     <div className="q-shell">
       <aside className="q-sidebar">
-        <Link href="/" className="q-side-head">
-          <span className="q-side-name">{studioName}</span>
-          <span className="q-eyebrow">Studio</span>
-        </Link>
+        <OrgMenu studioName={studioName} logoUrl={logoUrl} />
 
         {/*
           * No Home item. The studio's name at the top of this sidebar is the
@@ -40,6 +38,7 @@ export function StudioShell({
           * signed them straight back in from the cookie they still held.
           */}
         <div className="q-side-foot q-stack q-stack-sm">
+          <SettingsLink />
           <ThemeToggle />
           <form action={signOut}>
             <button type="submit" className="q-side-out">Sign out</button>

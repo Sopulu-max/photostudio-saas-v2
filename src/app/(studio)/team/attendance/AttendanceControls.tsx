@@ -68,7 +68,7 @@ export function AttendanceRegister({ rows, date, today, canCorrect }: {
 
   return (
     <div className="q-stack q-stack-sm">
-      <div className="q-people-search">
+      <div className="q-attendance-search">
         <Search size={16} aria-hidden="true" />
         <input
           type="search"
@@ -108,11 +108,14 @@ export function AttendanceRegister({ rows, date, today, canCorrect }: {
                 <td>{clockOf(row.checkInAt)}</td>
                 <td>{clockOf(row.checkOutAt)}</td>
                 <td>
-                  <span className={
-                    row.status === 'late' || row.status === 'absent' || row.status === 'suspended'
-                      ? 'q-dash-status q-dash-status-warn'
-                      : 'q-dash-status'
-                  }>
+                  <span
+                    className={
+                      row.status === 'late' || row.status === 'absent' || row.status === 'suspended'
+                        ? 'q-dash-status q-dash-status-warn'
+                        : 'q-dash-status'
+                    }
+                    data-status={row.status}
+                  >
                     {sayDayStanding(row.status)}
                   </span>
                 </td>

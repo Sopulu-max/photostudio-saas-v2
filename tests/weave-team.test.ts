@@ -14,7 +14,7 @@ import { applyPeopleFilters, filterPeople, type PeopleFilters } from '@/weave/te
  */
 const member = (over: Partial<TeamMember> & { id: string; name: string }): TeamMember => ({
   email: null, phone: null, joinedAt: '2026-01-01T00:00:00Z', leftAt: null,
-  role: null, avatarPath: null, booked: 0,
+  avatarPath: null, booked: 0,
   departmentId: null, departmentName: null, positionId: null, positionTitle: null,
   managerId: null, managerName: null, employeeCode: null, employmentType: null,
   address: null, suspendedAt: null, systemRole: 'staff',

@@ -284,11 +284,14 @@ export default async function AttendancePage({
                       <td>{row.checkInAt ? clock.format(new Date(row.checkInAt)) : '—'}</td>
                       <td>{row.checkOutAt ? clock.format(new Date(row.checkOutAt)) : '—'}</td>
                       <td>
-                        <span className={
-                          row.status === 'late' || row.status === 'absent'
-                            ? 'q-dash-status q-dash-status-warn'
-                            : 'q-dash-status'
-                        }>
+                        <span
+                          className={
+                            row.status === 'late' || row.status === 'absent'
+                              ? 'q-dash-status q-dash-status-warn'
+                              : 'q-dash-status'
+                          }
+                          data-status={row.status}
+                        >
                           {sayDayStanding(row.status)}
                         </span>
                       </td>

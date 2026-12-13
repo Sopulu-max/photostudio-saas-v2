@@ -38,13 +38,57 @@ function scheduleOf(row: ScheduleRow | null): WorkSchedule | null {
   };
 }
 
-function localToday(): string {
-  return new Date().toLocaleDateString('en-CA');
+/*
+ * Organisation timezone: attendance dates and lateness are read in the
+ * organisation's configured zone, falling back to the server's own zone
+ * when none is configured. Wall-clock schedule times live in that zone.
+ */
+async function orgTimezone(studioId: string): Promise<string> {
+  const { data } = await db.from('studios')
+    .select('timezone')
+    .eq('id', studioId)
+    .maybeSingle();
+  const tz = (data as { timezone: string | null } | null)?.timezone;
+  return tz && Intl.supportedValuesOf('timeZone').includes(tz)
+    ? tz
+    : Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
-function localMinutes(iso: string): number {
-  const d = new Date(iso);
-  return d.getHours() * 60 + d.getMinutes();
+function zonedParts(tz: string, iso: string) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(iso));
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour') % 24, minute: get('minute') };
+}
+
+function todayIn(tz: string): string {
+  const p = zonedParts(tz, new Date().toISOString());
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+}
+
+function dateIn(tz: string, iso: string): string {
+  const p = zonedParts(tz, iso);
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+}
+
+function minutesIn(tz: string, iso: string): number {
+  const p = zonedParts(tz, iso);
+  return p.hour * 60 + p.minute;
+}
+
+/** The instant a wall-clock time on a date means in the organisation's zone. */
+function zonedIso(tz: string, date: string, clock: string): string {
+  const [y, mo, d] = date.split('-').map(Number);
+  const [h, mi] = clock.split(':').map(Number);
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  // Offset of the zone at that instant, from its own wall-clock reading:
+  // what the wall says there, read as UTC, minus the instant itself.
+  const wall = zonedParts(tz, new Date(guess).toISOString());
+  const wallAsUtc = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute);
+  const offset = wallAsUtc - guess;
+  return new Date(guess - offset).toISOString();
 }
 
 async function recordEvent(
@@ -225,8 +269,9 @@ export async function attendanceForDate(
     });
   }
 
-  const today = localToday();
-  const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
+  const tz = await orgTimezone(who.studioId);
+  const today = todayIn(tz);
+  const nowMinutes = minutesIn(tz, new Date().toISOString());
   const canRecord = canRecordAttendance(who.systemRole as never);
 
   return employees
@@ -267,9 +312,9 @@ async function employeeForRecording(studioId: string, personId: string) {
   return (data ?? null) as (EmployeeRow & { joined_at: string; left_at: string | null }) | null;
 }
 
-function storedStatusForCheckIn(schedule: WorkSchedule | null, atIso: string): AttendanceStatus {
+function storedStatusForCheckIn(schedule: WorkSchedule | null, atIso: string, tz: string): AttendanceStatus {
   if (!schedule) return 'present';
-  return localMinutes(atIso) > minutesOf(schedule.startTime) + schedule.graceMinutes ? 'late' : 'present';
+  return minutesIn(tz, atIso) > minutesOf(schedule.startTime) + schedule.graceMinutes ? 'late' : 'present';
 }
 
 async function attendanceOn(studioId: string, personId: string, date: string) {
@@ -293,13 +338,14 @@ export async function recordCheckIn(input: { personId: string; at?: string }): P
   if (!employee || employee.left_at) throw new Error('Employee not found.');
   if (employee.suspended_at) throw new Error('That employee is suspended.');
 
+  const tz = await orgTimezone(who.studioId);
   const atIso = input.at && !Number.isNaN(Date.parse(input.at)) ? new Date(input.at).toISOString() : new Date().toISOString();
-  const date = atIso.slice(0, 10);
+  const date = dateIn(tz, atIso);
   const existing = await attendanceOn(who.studioId, input.personId, date);
   if (existing?.check_in_at) throw new Error('Already checked in for that day.');
 
   const schedule = scheduleOf(employee.schedule);
-  const status = storedStatusForCheckIn(schedule, atIso);
+  const status = storedStatusForCheckIn(schedule, atIso, tz);
 
   let attendanceId = existing?.id;
   if (existing) {
@@ -335,8 +381,9 @@ export async function recordCheckOut(input: { personId: string; at?: string }): 
   const employee = await employeeForRecording(who.studioId, input.personId);
   if (!employee || employee.left_at) throw new Error('Employee not found.');
 
+  const tz = await orgTimezone(who.studioId);
   const atIso = input.at && !Number.isNaN(Date.parse(input.at)) ? new Date(input.at).toISOString() : new Date().toISOString();
-  const date = atIso.slice(0, 10);
+  const date = dateIn(tz, atIso);
   const existing = await attendanceOn(who.studioId, input.personId, date);
   if (!existing?.check_in_at) throw new Error('Check in first.');
   if (existing.check_out_at) throw new Error('Already checked out for that day.');
@@ -353,9 +400,7 @@ export async function recordCheckOut(input: { personId: string; at?: string }): 
   revalidatePath(`/team/${input.personId}`);
 }
 
-function localIso(date: string, clock: string): string {
-  return new Date(`${date}T${clock}:00`).toISOString();
-}
+
 
 export async function recordManual(input: {
   personId: string;
@@ -373,13 +418,14 @@ export async function recordManual(input: {
   const employee = await employeeForRecording(who.studioId, input.personId);
   if (!employee || employee.left_at) throw new Error('Employee not found.');
 
-  const checkInAt = input.checkIn ? localIso(input.date, input.checkIn) : null;
-  const checkOutAt = input.checkOut ? localIso(input.date, input.checkOut) : null;
+  const tz = await orgTimezone(who.studioId);
+  const checkInAt = input.checkIn ? zonedIso(tz, input.date, input.checkIn) : null;
+  const checkOutAt = input.checkOut ? zonedIso(tz, input.date, input.checkOut) : null;
   if (checkInAt && checkOutAt && checkOutAt < checkInAt) throw new Error('Check-out must be after check-in.');
 
   const schedule = scheduleOf(employee.schedule);
   const status: AttendanceStatus = input.status
-    ?? (checkInAt ? storedStatusForCheckIn(schedule, checkInAt) : 'present');
+    ?? (checkInAt ? storedStatusForCheckIn(schedule, checkInAt, tz) : 'present');
 
   const existing = await attendanceOn(who.studioId, input.personId, input.date);
   if (existing) {
@@ -473,9 +519,10 @@ export async function correctAttendance(input: {
   if (!row) throw new Error('Attendance record not found.');
 
   const employee = await employeeForRecording(who.studioId, row.person_id);
+  const tz = await orgTimezone(who.studioId);
   await applyCorrection(who, input.attendanceId, {
-    checkInAt: input.checkIn ? localIso(row.work_date, input.checkIn) : null,
-    checkOutAt: input.checkOut ? localIso(row.work_date, input.checkOut) : null,
+    checkInAt: input.checkIn ? zonedIso(tz, row.work_date, input.checkIn) : null,
+    checkOutAt: input.checkOut ? zonedIso(tz, row.work_date, input.checkOut) : null,
     status: input.status,
   }, reason, employee?.name ?? 'Employee');
 }
@@ -568,7 +615,7 @@ export async function monthlySummaries(month: string): Promise<MonthlySummaryRow
   const rows = (peopleData ?? []) as unknown as (EmployeeRow & {
     joined_at: string; left_at: string | null;
   })[];
-  const today = localToday();
+  const today = todayIn(await orgTimezone(who.studioId));
 
   return rows
     .filter((p) => !p.left_at || p.left_at.slice(0, 10) >= from)
@@ -611,7 +658,7 @@ export async function peopleOverview(): Promise<PeopleOverview | null> {
   const [members, depts, todayRows, recent] = await Promise.all([
     team(),
     departments(),
-    attendanceForDate(localToday()),
+    attendanceForDate(todayIn(await orgTimezone(who.studioId))),
     teamActivity(8),
   ]);
 

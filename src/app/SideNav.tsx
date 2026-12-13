@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useLinkStatus } from 'next/link';
 import { usePathname } from 'next/navigation';
+import { Settings } from 'lucide-react';
 import { APPS } from './apps';
 
 /**
@@ -38,6 +39,29 @@ function Waiting() {
  * reaches the database; it is a string comparison, and it is the cheapest
  * honesty in the app.
  */
+/**
+ * Settings at the foot of the sidebar, below the modules.
+ *
+ * Not an APPS entry: the apps list also drives the home tile grid, and
+ * organisation settings are nobody's daily module — they belong with the
+ * account furniture (theme, sign out), where this sits.
+ */
+export function SettingsLink() {
+  const path = usePathname();
+  const here = path === '/settings' || path.startsWith('/settings/');
+  return (
+    <Link
+      href="/settings"
+      className={here ? 'q-side-item q-side-item-on' : 'q-side-item'}
+      aria-current={here ? 'page' : undefined}
+    >
+      <Settings aria-hidden="true" />
+      Settings
+      <Waiting />
+    </Link>
+  );
+}
+
 export function SideNav() {
   const path = usePathname();
 

@@ -4,7 +4,6 @@ import { whoIsAsking } from '@/weave/studio';
 import { departments, positions, readMember, team } from '@/weave/team/actions';
 import { workSchedules } from '@/weave/team/attendance';
 import { avatarUrls } from '@/weave/people/avatarStorage';
-import { roleSuggestions } from '@/weave/library/queries';
 import { employmentStatusOf } from '@/weave/team/shape';
 import { EditMember } from './EditMember';
 
@@ -29,9 +28,8 @@ export default async function EditMemberPage({
   const member = await readMember(id);
   if (!member) notFound();
 
-  const [faces, roles, depts, pos, members, schedules] = await Promise.all([
+  const [faces, depts, pos, members, schedules] = await Promise.all([
     avatarUrls(who.studioId, [member.avatarPath]),
-    roleSuggestions(who.studioId),
     departments(),
     positions(),
     team(),
@@ -59,7 +57,6 @@ export default async function EditMemberPage({
       <EditMember
         member={member}
         face={face}
-        roles={roles}
         departments={depts.filter((d) => d.status === 'active').map((d) => ({ id: d.id, name: d.name }))}
         positions={pos.filter((p) => p.status === 'active').map((p) => ({ id: p.id, title: p.title, departmentId: p.departmentId }))}
         managers={members

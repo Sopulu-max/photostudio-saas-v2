@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import { createPosition, setPositionStatus, updatePosition } from '@/weave/team/actions';
+import { amendMember, createPosition, setPositionStatus, updatePosition } from '@/weave/team/actions';
 import type { OrgStatus, Position } from '@/weave/team/shape';
 
 export function PositionForm({ departments, initial }: {
@@ -83,6 +83,94 @@ export function PositionForm({ departments, initial }: {
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Put an employee into this position. Their department follows the
+ * position's department — a position lives in one department, so holding
+ * it in another would be a contradiction the server refuses.
+ */
+export function PositionAssignForm({ positionId, departmentId, departmentName, employees }: {
+  positionId: string;
+  departmentId: string;
+  departmentName: string | null;
+  employees: { id: string; name: string }[];
+}) {
+  const router = useRouter();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [working, start] = useTransition();
+
+  if (employees.length === 0) return null;
+
+  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setProblem(null);
+    const form = new FormData(event.currentTarget);
+    const personId = String(form.get('personId') ?? '');
+    if (!personId) {
+      setProblem('Select an employee.');
+      return;
+    }
+    start(async () => {
+      try {
+        await amendMember({ personId, positionId, departmentId });
+        router.refresh();
+      } catch (err) {
+        setProblem(err instanceof Error ? err.message : 'That did not work');
+      }
+    });
+  }
+
+  return (
+    <form className="q-stack q-stack-xs" onSubmit={onSubmit}>
+      <span className="q-row q-row-sm">
+        <label className="q-people-filter">
+          <span className="q-people-facet-label">Assign employee</span>
+          <select className="q-input q-input-sm q-people-filter-select" name="personId" disabled={working} defaultValue="">
+            <option value="" disabled>Select employee</option>
+            {employees.map((e) => (
+              <option key={e.id} value={e.id}>{e.name}</option>
+            ))}
+          </select>
+        </label>
+        <button className="q-btn q-btn-secondary q-btn-sm" type="submit" disabled={working}>
+          {working ? 'Assigning' : 'Assign'}
+        </button>
+      </span>
+      <span className="q-meta-sm">
+        Assigning also moves the employee to {departmentName ?? 'this position’s department'}.
+      </span>
+      {problem && <p className="q-note q-note-bad" role="alert">{problem}</p>}
+    </form>
+  );
+}
+
+export function PositionRemoveButton({ personId }: { personId: string }) {
+  const router = useRouter();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [working, start] = useTransition();
+
+  return (
+    <span className="q-stack q-stack-xs">
+      <button
+        type="button" className="q-btn q-btn-ghost q-btn-xs" disabled={working}
+        onClick={() => {
+          setProblem(null);
+          start(async () => {
+            try {
+              await amendMember({ personId, positionId: null });
+              router.refresh();
+            } catch (err) {
+              setProblem(err instanceof Error ? err.message : 'That did not work');
+            }
+          });
+        }}
+      >
+        Remove
+      </button>
+      {problem && <span className="q-note q-note-bad" role="alert">{problem}</span>}
+    </span>
   );
 }
 

@@ -8,6 +8,7 @@ import { elementsForPackages } from '@/weave/packages/elementActions';
 import { deliverables } from '@/weave/deliverables/actions';
 import { isPublished } from '@/weave/packages/shape';
 import { promisesAnything, promisesOf } from '@/weave/packages/elements';
+import { packageDomainNames } from '@/weave/domains/actions';
 import { Packages } from './Packages';
 
 export const dynamic = 'force-dynamic';
@@ -29,8 +30,8 @@ export default async function PackagesPage() {
 
   const all = await packages();
   const ids = all.map((p) => p.id);
-  const [media, elements, catalogue] = await Promise.all([
-    mediaForPackages(ids), elementsForPackages(ids), deliverables(),
+  const [media, elements, catalogue, domainNames] = await Promise.all([
+    mediaForPackages(ids), elementsForPackages(ids), deliverables(), packageDomainNames(),
   ]);
 
   const offered = all.filter(isPublished).length;
@@ -60,6 +61,7 @@ export default async function PackagesPage() {
 
       <Packages
         packages={all} media={media} elements={elements} catalogue={catalogue}
+        domainNames={domainNames}
       />
     </div>
   );

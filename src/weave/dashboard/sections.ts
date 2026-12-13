@@ -245,16 +245,16 @@ export function teamSection(overview: StudioOverview): DashboardSectionModel {
     id: 'dash-team-heading',
     eyebrow: 'Team',
     heading: 'Team',
-    reading: `${count(team.active, 'active member', 'active members')} · ${count(team.roles, 'role', 'roles')}`,
+    reading: `${count(team.active, 'active member', 'active members')} · ${count(team.roles, 'position', 'positions')}`,
     readings: [
       {
         label: 'Active members',
         value: String(team.active),
       },
       {
-        label: 'Roles',
+        label: 'Positions',
         value: String(team.roles),
-        detail: 'Distinct roles held',
+        detail: 'Distinct positions held',
       },
       {
         label: 'Upcoming assignments',

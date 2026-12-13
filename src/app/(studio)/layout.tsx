@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { StudioShell } from '../StudioShell';
 import { whoIsAsking } from '@/weave/studio';
+import { organizationLogoUrls } from '@/weave/settings/actions';
 
 /**
  * The studio's chrome, mounted once.
@@ -35,5 +36,7 @@ export default async function StudioLayout({
   const who = await whoIsAsking();
   if (!who) redirect('/login');
 
-  return <StudioShell studioName={who.studioName}>{children}</StudioShell>;
+  const logos = await organizationLogoUrls();
+
+  return <StudioShell studioName={who.studioName} logoUrl={logos.primary}>{children}</StudioShell>;
 }

@@ -174,7 +174,7 @@ export async function bookingBilling(bookingId: string): Promise<BookingBilling 
   const who = await whoIsAsking();
   if (!who) return null;
 
-  const [booking, invoices] = await Promise.all([
+  const [booking, invoices, org] = await Promise.all([
     db.from('bookings')
       .select(`accepted_at, requested_at, declined_at, updated_at, packages:booking_packages(${BOOKING_PACKAGE_COLUMNS})`)
       .eq('studio_id', who.studioId).eq('id', bookingId)
@@ -186,6 +186,7 @@ export async function bookingBilling(bookingId: string): Promise<BookingBilling 
       .order('number', { ascending: false })
       .order('received_on', { referencedTable: 'payments', ascending: false })
       .order('recorded_at', { referencedTable: 'payments', ascending: false }),
+    db.from('studios').select('currency').eq('id', who.studioId).maybeSingle(),
   ]);
 
   if (booking.error || invoices.error) {
@@ -204,7 +205,7 @@ export async function bookingBilling(bookingId: string): Promise<BookingBilling 
     packageRevision: row.updated_at,
     canEditPackages: !row.declined_at && Boolean(row.accepted_at || row.requested_at),
     packages,
-    price: priceForInvoice(packages),
+    price: priceForInvoice(packages, (org.data as { currency: string | null } | null)?.currency ?? null),
     invoices: ((invoices.data ?? []) as unknown as StudioInvoiceRow[]).map(studioInvoice),
   };
 }

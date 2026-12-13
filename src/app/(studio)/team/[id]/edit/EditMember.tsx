@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { AvatarControls } from '@/components/AvatarControls';
 import { PersonAvatar } from '@/components/PersonAvatar';
-import { SuggestedText } from '@/components/SuggestedText';
 import {
   amendMember, setEmploymentStatus,
 } from '@/weave/team/actions';
@@ -26,10 +25,9 @@ import {
  * the crew panel says it is changed on the team page, so this is what that
  * promise means. A configured position supersedes the free-text role.
  */
-export function EditMember({ member, face, roles, departments, positions, managers, schedules, canAssignSystemRole }: {
+export function EditMember({ member, face, departments, positions, managers, schedules, canAssignSystemRole }: {
   member: TeamMember;
   face: string | null;
-  roles: string[];
   departments: { id: string; name: string }[];
   positions: { id: string; title: string; departmentId: string }[];
   managers: { id: string; name: string }[];
@@ -77,7 +75,6 @@ export function EditMember({ member, face, roles, departments, positions, manage
               await amendMember({
                 personId: member.id,
                 name: String(form.get('name') ?? ''),
-                role: String(form.get('role') ?? ''),
                 email: String(form.get('email') ?? ''),
                 phone: String(form.get('phone') ?? ''),
                 address: String(form.get('address') ?? ''),
@@ -111,12 +108,6 @@ export function EditMember({ member, face, roles, departments, positions, manage
               />
             </div>
           </div>
-
-          <SuggestedText
-            label="Role" name="role" placeholder="Search or enter a role" suggestions={roles}
-            defaultValue={member.role ?? ''} disabled={working}
-            hint="Shown on bookings when no position is assigned."
-          />
 
           <div className="q-people-form-grid">
             <div className="q-field">

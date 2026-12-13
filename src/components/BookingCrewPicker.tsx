@@ -3,12 +3,10 @@
 import { useState, type KeyboardEvent, type TransitionStartFunction } from 'react';
 import type { Mate } from '@/weave/crew/actions';
 import { addToTeam } from '@/weave/team/actions';
-import { SuggestedText } from './SuggestedText';
 
-export function BookingCrewPicker({ team, assigned, roles, disabled, start, onAssign }: {
+export function BookingCrewPicker({ team, assigned, disabled, start, onAssign }: {
   team: Mate[];
   assigned: Mate[];
-  roles: string[];
   disabled: boolean;
   start: TransitionStartFunction;
   onAssign: (mate: Mate) => void;
@@ -17,7 +15,6 @@ export function BookingCrewPicker({ team, assigned, roles, disabled, start, onAs
   const [created, setCreated] = useState<Mate[]>([]);
   const [personId, setPersonId] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
 
   // A freshly created member is available before the server-rendered roster refreshes.
@@ -25,22 +22,19 @@ export function BookingCrewPicker({ team, assigned, roles, disabled, start, onAs
   const available = roster.filter((mate) => !assigned.some((person) => person.personId === mate.personId));
   const member = available.find((mate) => mate.personId === personId);
   const creating = mode === 'create';
-  const knownRole = creating ? null : member?.role;
   const canAdd = !disabled && (creating ? Boolean(name.trim()) : Boolean(member));
 
   function open(next: typeof mode) {
     setMode(next);
     setPersonId('');
     setName('');
-    setRole('');
     setProblem(null);
   }
 
   function add() {
     if (!canAdd) return;
-    const selectedRole = (knownRole ?? role).trim() || null;
     if (member && !creating) {
-      onAssign({ ...member, role: selectedRole });
+      onAssign(member);
       open(null);
       return;
     }
@@ -49,8 +43,8 @@ export function BookingCrewPicker({ team, assigned, roles, disabled, start, onAs
     setProblem(null);
     start(async () => {
       try {
-        const { id } = await addToTeam({ name: newName, role: selectedRole });
-        const mate = { personId: id, name: newName, role: selectedRole };
+        const { id } = await addToTeam({ name: newName });
+        const mate = { personId: id, name: newName, position: null };
         setCreated((current) => [...current, mate]);
         onAssign(mate);
         open(null);
@@ -98,11 +92,15 @@ export function BookingCrewPicker({ team, assigned, roles, disabled, start, onAs
         </label>
       )}
 
-      <SuggestedText
-        label="Role" placeholder="Search or enter a role" suggestions={roles}
-        value={knownRole ?? role} disabled={disabled || Boolean(knownRole)} onChange={setRole}
-        hint={knownRole ? 'Role changes are made in Team.' : 'Saved to the team profile.'}
-      />
+      {/*
+        * Position is read off the person, never typed here: a booking form
+        * is not the place to decide what somebody's job is.
+        */}
+      {creating ? (
+        <p className="q-meta">Position can be assigned in Team after creation.</p>
+      ) : member?.position ? (
+        <p className="q-meta">{member.position}</p>
+      ) : null}
 
       <div className="q-row q-row-sm">
         <button type="button" className="q-btn q-btn-secondary q-btn-sm" onClick={add} disabled={!canAdd}>

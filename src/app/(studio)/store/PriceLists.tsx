@@ -6,6 +6,8 @@ import {
   addPriceList, addProduct, addProductVariant, removeProduct, removeProductVariant, setPublicPriceList,
 } from '@/weave/store/actions';
 import { Reveal } from '@/components/Reveal';
+import { setProductClassification } from '@/weave/domains/actions';
+import { sayDomainNames, type BusinessDomain } from '@/weave/domains/shape';
 import { categoryLabel, type Deliverable } from '@/weave/deliverables/shape';
 import { money, saySize, type PriceList } from '@/weave/store/shape';
 
@@ -15,7 +17,12 @@ import { money, saySize, type PriceList } from '@/weave/store/shape';
  * The page reads as a price list — a name, a rule, a figure — and every form
  * that makes or changes one waits behind a line until it is wanted.
  */
-export function PriceLists({ lists, catalogue }: { lists: PriceList[]; catalogue: Deliverable[] }) {
+export function PriceLists({ lists, catalogue, domainsList, productDomainIds }: {
+  lists: PriceList[];
+  catalogue: Deliverable[];
+  domainsList: BusinessDomain[];
+  productDomainIds: Record<string, string[]>;
+}) {
   const [problem, setProblem] = useState<string | null>(null);
   const [working, start] = useTransition();
 
@@ -27,6 +34,13 @@ export function PriceLists({ lists, catalogue }: { lists: PriceList[]; catalogue
       }
     });
   };
+
+  const domainNameById = new Map(domainsList.map((d) => [d.id, d.name]));
+  const namesOf = (productId: string): string[] =>
+    (productDomainIds[productId] ?? []).flatMap((id) => {
+      const name = domainNameById.get(id);
+      return name ? [name] : [];
+    });
 
   return (
     <div className="q-stack q-stack-lg">
@@ -70,6 +84,46 @@ export function PriceLists({ lists, catalogue }: { lists: PriceList[]; catalogue
                     {p.kind === 'digital' ? 'Digital file' : 'Physical item'}
                     {p.size && ` · ${saySize(p.size)}`}
                   </span>
+                  {namesOf(p.id).length > 0 && (
+                    <span className="q-ware-kind">{sayDomainNames(namesOf(p.id))}</span>
+                  )}
+
+                  {domainsList.length > 0 && (
+                    <Reveal says="Domains">
+                      {(done) => (
+                        <form
+                          className="q-stack q-stack-xs"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const form = new FormData(event.currentTarget);
+                            run(async () => {
+                              await setProductClassification({
+                                productId: p.id,
+                                domainIds: form.getAll('domains').map(String),
+                              });
+                              done();
+                            });
+                          }}
+                        >
+                          <span className="q-row q-row-sm" role="group" aria-label={`Business domains for ${p.name}`}>
+                            {domainsList.map((domain) => (
+                              <label key={domain.id} className="q-meta">
+                                <input
+                                  type="checkbox" name="domains" value={domain.id} disabled={working}
+                                  defaultChecked={(productDomainIds[p.id] ?? []).includes(domain.id)}
+                                />{' '}
+                                {domain.name}
+                                {domain.status === 'inactive' ? ' (Inactive)' : ''}
+                              </label>
+                            ))}
+                          </span>
+                          <button className="q-btn q-btn-ghost q-btn-xs" type="submit" disabled={working}>
+                            Save domains
+                          </button>
+                        </form>
+                      )}
+                    </Reveal>
+                  )}
 
                   {p.variants.map((variant) => (
                     <div className="q-ware-head q-ware-option" key={variant.id}>

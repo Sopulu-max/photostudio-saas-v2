@@ -9,12 +9,12 @@ import type { OnIt } from './actions';
  *
  * Names with what they do beside them, because "Chidi, Ada" says less than a
  * studio already knows and "Chidi — photographer" is the fact. Somebody with
- * no role written down is named plainly rather than padded with a word this
+ * no position assigned is named plainly rather than padded with a word this
  * system invented for them.
  */
 export function sayCrew(crew: OnIt[]): string {
   if (crew.length === 0) return 'Nobody on it';
   return crew
-    .map((m) => (m.role ? `${m.name} — ${m.role}` : m.name))
+    .map((m) => (m.position ? `${m.name} — ${m.position}` : m.name))
     .join(', ');
 }

@@ -46,7 +46,7 @@ function assignmentLine(member: TeamMember): string {
   const parts = [
     member.employeeCode,
     member.departmentName,
-    member.positionTitle ?? member.role,
+    member.positionTitle,
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : 'Unassigned';
 }
@@ -330,7 +330,7 @@ export function PeopleRegister({ members, faces, departmentOptions, positionOpti
                     </Link>
                   </td>
                   <td>{member.departmentName ?? 'Unassigned'}</td>
-                  <td>{member.positionTitle ?? member.role ?? 'No position'}</td>
+                  <td>{member.positionTitle ?? 'No position'}</td>
                   <td><EmploymentStatusTag member={member} /></td>
                   <td>{member.employmentType ? EMPLOYMENT_TYPES.find((t) => t.value === member.employmentType)?.label : 'Full-time'}</td>
                   <td>

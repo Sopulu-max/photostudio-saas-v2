@@ -16,9 +16,6 @@
 export type TeamMember = {
   id: string;
   name: string;
-  /** What they do here, in the studio's own words. Null until somebody says.
-   *  Legacy free text: a configured position supersedes it when assigned. */
-  role: string | null;
   email: string | null;
   phone: string | null;
   /** Where their picture sits in the bucket. A path, signed when looked at. */

@@ -9,8 +9,8 @@ import {
 import { attendanceForDate, attendanceHistory, monthlySummaries } from '@/weave/team/attendance';
 import { avatarUrls } from '@/weave/people/avatarStorage';
 import {
-  canRecordAttendance, groupWorkByDay, nextShootOn,
-  sayDayStanding, sayDone, sayEmploymentType, sayLoad,
+  canRecordAttendance, employmentStatusOf, groupWorkByDay, nextShootOn,
+  sayDayStanding, sayDone, sayEmploymentStatus, sayEmploymentType, sayLoad,
   saySystemRole, sayTenure, worksHere,
 } from '@/weave/team/shape';
 import { EmploymentStatusTag } from '../PeopleRegister';
@@ -118,6 +118,7 @@ export default async function MemberPage({
   const monthSummary = monthRows.find((r) => r.personId === id)?.summary ?? null;
   const todayRow = todayRows.find((r) => r.personId === id) ?? null;
   const canRecordSelf = canRecordAttendance(who.systemRole as never) || who.personId === id;
+  const employmentStatus = employmentStatusOf(member);
 
   const faces = await avatarUrls(who.studioId, [member.avatarPath]);
   const face = member.avatarPath ? faces.get(member.avatarPath) ?? null : null;
@@ -131,10 +132,25 @@ export default async function MemberPage({
   const here = worksHere(member);
   const tenure = sayTenure(member, today);
 
+  /*
+   * Employment first, work second. "On N bookings" leads the work card
+   * below, where it scopes that list; repeating it here made the strip
+   * answer a crew question on what is now an employee profile.
+   */
   const readings = [
-    { label: 'Bookings ahead', value: sayLoad(member), detail: undated.length > 0 ? `${countWord(undated.length)} without a date` : undefined, warn: false },
+    {
+      label: 'Employment status',
+      value: sayEmploymentStatus(employmentStatus),
+      detail: sayEmploymentType(member.employmentType),
+      warn: employmentStatus !== 'active',
+    },
+    {
+      label: 'Department',
+      value: member.departmentName ?? 'Unassigned',
+      detail: member.positionTitle ?? 'No position',
+      warn: false,
+    },
     { label: 'Next shoot', value: next ? short(next) : 'No date set', detail: next ? undefined : 'Nothing dated ahead', warn: false },
-    { label: 'Earlier bookings', value: String(before.length), detail: before.length > 0 ? 'Shots already done' : 'None yet', warn: false },
     here
       ? { label: 'Here since', value: short(member.joinedAt), detail: tenure ?? undefined, warn: false }
       : { label: 'Left', value: short(member.leftAt!), detail: 'Former member', warn: true },
@@ -152,7 +168,7 @@ export default async function MemberPage({
             <span className="q-stack q-stack-xs">
               <h1 className="q-page-title">{member.name}</h1>
               <p className="q-page-subtitle">
-                {member.positionTitle ?? member.role ?? 'No role given'}
+                {member.positionTitle ?? 'No position given'}
                 {!here && <span className="q-profile-former">Former member</span>}
                 {here && member.suspendedAt && <span className="q-profile-former">Suspended</span>}
                 {member.employeeCode && <span className="q-profile-former">{member.employeeCode}</span>}
@@ -207,10 +223,6 @@ export default async function MemberPage({
               </dd>
             </div>
             <div>
-              <dt>Role</dt>
-              <dd>{member.positionTitle ?? member.role ?? <span className="q-profile-absent">No role given</span>}</dd>
-            </div>
-            <div>
               <dt>Joined</dt>
               <dd>{on(member.joinedAt)}</dd>
             </div>
@@ -244,7 +256,7 @@ export default async function MemberPage({
             </div>
             <div>
               <dt>Position</dt>
-              <dd>{member.positionTitle ?? member.role ?? <span className="q-profile-absent">No position</span>}</dd>
+              <dd>{member.positionTitle ?? <span className="q-profile-absent">No position</span>}</dd>
             </div>
             <div>
               <dt>Reporting manager</dt>
@@ -388,11 +400,14 @@ export default async function MemberPage({
                         {row.checkOutAt ? ` · out ${clock.format(new Date(row.checkOutAt))}` : ''}
                       </span>
                     </span>
-                    <span className={
-                      row.status === 'late' || row.status === 'absent'
-                        ? 'q-dash-status q-dash-status-warn'
-                        : 'q-dash-status'
-                    }>
+                    <span
+                      className={
+                        row.status === 'late' || row.status === 'absent'
+                          ? 'q-dash-status q-dash-status-warn'
+                          : 'q-dash-status'
+                      }
+                      data-status={row.status}
+                    >
                       {sayDayStanding(row.status)}
                     </span>
                   </li>

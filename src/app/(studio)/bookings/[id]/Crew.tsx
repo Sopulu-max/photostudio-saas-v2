@@ -13,20 +13,18 @@ import { sayCrew } from '@/weave/crew/shape';
  * Added one at a time behind a button: somebody is on a booking AS something,
  * and a row of names to press cannot carry the second fact.
  *
- * WHAT THEY DO IS THE PERSON'S, not this booking's. It is shown when they
- * already have one and asked for when they do not, and what is typed goes on
- * their record — so it travels with them to the next booking rather than
- * being said again.
+ * WHAT THEY DO IS THE PERSON'S POSITION, not this booking's. It is read
+ * off their record and shown; changing it happens in Team, where the
+ * position lives — never typed into a booking form.
  *
  * The heading is the reading. A label saying "Team" over a list of names
  * would be covering for a reading that did not announce itself.
  */
-export function Crew({ bookingId, onIt, team, roles }: {
+export function Crew({ bookingId, onIt, team: roster }: {
   bookingId: string;
   onIt: OnIt[];
   /** Everybody who works here, so somebody can be added to it. */
   team: Mate[];
-  roles: string[];
 }) {
   const [crew, setCrew] = useState(onIt);
   const [problem, setProblem] = useState<string | null>(null);
@@ -39,7 +37,7 @@ export function Crew({ bookingId, onIt, team, roles }: {
 
     start(async () => {
       try {
-        await putOnBooking({ bookingId, personId: mate.personId, role: mate.role });
+        await putOnBooking({ bookingId, personId: mate.personId });
       } catch (err) {
         setCrew((was) => was.filter((c) => c.personId !== mate.personId));
         setProblem(err instanceof Error ? err.message : 'Could not do that');
@@ -69,9 +67,9 @@ export function Crew({ bookingId, onIt, team, roles }: {
           {crew.map((mate) => (
             <div className="q-onit" key={mate.personId}>
               <span className="q-stack q-stack-xs">
-                {/* The studio's own spelling, of the name and of the role. */}
+                {/* The studio's own spelling, of the name and of the position. */}
                 <strong className="q-strong">{mate.name}</strong>
-                <span className="q-meta">{mate.role ?? 'No role given'}</span>
+                <span className="q-meta">{mate.position ?? 'No position given'}</span>
               </span>
               <button
                 type="button" className="q-btn q-btn-ghost q-btn-xs"
@@ -84,7 +82,7 @@ export function Crew({ bookingId, onIt, team, roles }: {
         </div>
       )}
 
-      <BookingCrewPicker team={team} assigned={crew} roles={roles} disabled={working}
+      <BookingCrewPicker team={roster} assigned={crew} disabled={working}
         start={start} onAssign={add} />
 
       {problem && <p className="q-note q-note-bad">{problem}</p>}

@@ -76,9 +76,14 @@ export function isInvoiceCurrency(currency: string) {
     && new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits === 2;
 }
 
-export function priceForInvoice(packages: Pick<BookingPackage, 'unitMinor' | 'quantity' | 'currency'>[]): InvoicePrice {
+export function priceForInvoice(
+  packages: Pick<BookingPackage, 'unitMinor' | 'quantity' | 'currency'>[],
+  organisationCurrency: string | null = null,
+): InvoicePrice {
   const priced = packages.filter((pack) => pack.unitMinor !== null);
-  const currency = (priced[0]?.currency ?? packages[0]?.currency ?? 'NGN').trim().toUpperCase();
+  /* The organisation's configured currency supplies the fallback when no
+   * package carries one; NGN remains only for organisations yet to set it. */
+  const currency = (priced[0]?.currency ?? packages[0]?.currency ?? organisationCurrency ?? 'NGN').trim().toUpperCase();
   if (priced.some((pack) => pack.currency.trim().toUpperCase() !== currency)) {
     return { source: 'unavailable', problem: 'An invoice requires all priced packages to use the same currency.' };
   }

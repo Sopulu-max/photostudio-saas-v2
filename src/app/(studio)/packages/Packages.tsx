@@ -10,6 +10,7 @@ import { promisesOf, sayPromises, type PackageElement } from '@/weave/packages/e
 import type { Deliverable } from '@/weave/deliverables/shape';
 import type { PackageMedia as Media } from '@/weave/packages/media';
 import { money } from '@/weave/store/shape';
+import { sayDomainNames } from '@/weave/domains/shape';
 
 /**
  * What the studio offers.
@@ -24,11 +25,12 @@ import { money } from '@/weave/store/shape';
  * nothing fills any more. A package promising seven edited images and three
  * framed prints was reporting that it promised nothing.
  */
-export function Packages({ packages, media, elements, catalogue }: {
+export function Packages({ packages, media, elements, catalogue, domainNames }: {
   packages: Package[];
   media: Media[];
   elements: PackageElement[];
   catalogue: Deliverable[];
+  domainNames: Record<string, string[]>;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [sure, setSure] = useState<string | null>(null);
@@ -80,6 +82,9 @@ export function Packages({ packages, media, elements, catalogue }: {
                     <span className="q-pcard-name">{p.name}</span>
                     {/* Counted off the package, so it cannot disagree with it. */}
                     <span className="q-pcard-gets">{sayPromises(promise)}</span>
+                    {domainNames[p.id]?.length ? (
+                      <span className="q-pcard-gets">{sayDomainNames(domainNames[p.id])}</span>
+                    ) : null}
                   </span>
                 </Link>
 

@@ -11,6 +11,8 @@ import { includedDeliverableIds } from '@/weave/packages/elements';
 import { ArrowUpRight } from 'lucide-react';
 import { CustomerPackagePage } from '@/app/s/[slug]/[packageId]/CustomerPackagePage';
 import { myStudioFront } from '@/weave/bookings/requests';
+import { domains, packageClassification, serviceCategories } from '@/weave/domains/actions';
+import { Classification } from './Classification';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,10 +43,16 @@ export default async function PackagePage({
 
   /* All at once: none of these needs the package row, only the id in the
    * URL, and a chain of round trips is what the press was waiting on. */
-  const [pack, media, elements, catalogue, front] = await Promise.all([
+  const [pack, media, elements, catalogue, front, domainList, categoryList, classification] = await Promise.all([
     onePackage(id), mediaForPackages([id]), elementsForPackages([id]), deliverables(), myStudioFront(),
+    domains(), serviceCategories(), packageClassification(id),
   ]);
   if (!pack) notFound();
+  /* The current category stays selectable even when since deactivated, so
+   * saving the card never silently clears a classification nobody touched. */
+  const selectableCategories = categoryList.filter(
+    (c) => c.status === 'active' || c.id === classification.serviceCategoryId,
+  );
   const samples = await deliverableSamples(who.studioId, includedDeliverableIds(elements));
 
   return (
@@ -70,6 +78,14 @@ export default async function PackagePage({
         name: pack.name, about: pack.about ?? '', price: pack.price === null ? '' : String(pack.price / 100),
         currency: pack.currency, elements, media, catalogue, productSamples: samples,
       }} />
+
+      <Classification
+        packageId={pack.id}
+        domainsList={domainList}
+        categories={selectableCategories}
+        selectedDomainIds={classification.domainIds}
+        serviceCategoryId={classification.serviceCategoryId}
+      />
     </div>
   );
 }

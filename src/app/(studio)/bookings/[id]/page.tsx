@@ -10,7 +10,7 @@ import { priceLists } from '@/weave/store/actions';
 import { crewFor, whoCouldBeOnIt } from '@/weave/crew/actions';
 import { bookingBilling } from '@/weave/payments/queries';
 import { bookingPackageChoices } from '@/weave/bookings/packageQueries';
-import { occasionSuggestions, roleSuggestions } from '@/weave/library/queries';
+import { occasionSuggestions } from '@/weave/library/queries';
 import { BookingAnswers } from '@/components/BookingAnswers';
 import { BookingFormAnswers } from '@/components/BookingFormAnswers';
 import { BookingAmend } from './BookingAmend';
@@ -76,7 +76,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
    * nine cheap parallel reads, which is the right trade against making every
    * real one wait.
    */
-  const [booking, onIt, team, files, galleries, galleryActivity, templates, lists, billing, head, occasions, roles, packageCatalogue] = await Promise.all([
+  const [booking, onIt, team, files, galleries, galleryActivity, templates, lists, billing, head, occasions, packageCatalogue] = await Promise.all([
     readBooking(id),
     crewFor(id),
     whoCouldBeOnIt(),
@@ -88,7 +88,6 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
     bookingBilling(id),
     headers(),
     occasionSuggestions(who.studioId),
-    roleSuggestions(who.studioId),
     bookingPackageChoices(who.studioId),
   ]);
   if (!booking) notFound();
@@ -167,7 +166,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
 
       <BookingPayments bookingId={booking.id} billing={billing} origin={origin} today={today} />
 
-      <Crew bookingId={booking.id} onIt={onIt} team={team} roles={roles} />
+      <Crew bookingId={booking.id} onIt={onIt} team={team} />
 
       <Files bookingId={booking.id} files={files} />
 

@@ -182,11 +182,14 @@ export default async function TeamOverviewPage() {
                           : '—'}
                       </td>
                       <td>
-                        <span className={
-                          row.status === 'late' || row.status === 'absent' || row.status === 'suspended'
-                            ? 'q-dash-status q-dash-status-warn'
-                            : 'q-dash-status'
-                        }>
+                        <span
+                          className={
+                            row.status === 'late' || row.status === 'absent' || row.status === 'suspended'
+                              ? 'q-dash-status q-dash-status-warn'
+                              : 'q-dash-status'
+                          }
+                          data-status={row.status}
+                        >
                           {sayDayStanding(row.status)}
                         </span>
                       </td>

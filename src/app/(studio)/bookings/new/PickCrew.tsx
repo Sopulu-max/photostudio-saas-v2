@@ -5,9 +5,8 @@ import { BookingCrewPicker } from '@/components/BookingCrewPicker';
 import type { Mate } from '@/weave/crew/actions';
 
 /** Crew selected for the booking draft. */
-export function PickCrew({ team, roles, staffing, onChange, disabled, start }: {
+export function PickCrew({ team, staffing, onChange, disabled, start }: {
   team: Mate[];
-  roles: string[];
   staffing: Mate[];
   onChange: (staffing: Mate[]) => void;
   disabled: boolean;
@@ -21,7 +20,7 @@ export function PickCrew({ team, roles, staffing, onChange, disabled, start }: {
             <div className="q-onit" key={mate.personId}>
               <span className="q-stack q-stack-xs">
                 <strong className="q-strong">{mate.name}</strong>
-                <span className="q-meta">{mate.role ?? 'No role given'}</span>
+                <span className="q-meta">{mate.position ?? 'No position given'}</span>
               </span>
               <button
                 type="button" className="q-btn q-btn-ghost q-btn-xs" disabled={disabled}
@@ -34,7 +33,7 @@ export function PickCrew({ team, roles, staffing, onChange, disabled, start }: {
         </div>
       )}
 
-      <BookingCrewPicker team={team} assigned={staffing} roles={roles} disabled={disabled}
+      <BookingCrewPicker team={team} assigned={staffing} disabled={disabled}
         start={start} onAssign={(mate) => onChange([...staffing, mate])} />
     </div>
   );

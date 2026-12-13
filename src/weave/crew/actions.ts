@@ -21,8 +21,8 @@ import { whoIsAsking } from '@/weave/studio';
 export type Mate = {
   personId: string;
   name: string;
-  /** What they do at the studio. Null until somebody writes it down. */
-  role: string | null;
+  /** Their configured position title. Null until one is assigned. */
+  position: string | null;
 };
 
 /** Somebody who IS on a booking. The role comes with them, off their record. */
@@ -30,7 +30,7 @@ export type OnIt = Mate;
 
 async function teamOf(studioId: string): Promise<Mate[]> {
   const { data, error } = await db.from('people')
-    .select('id, name, role, position:positions(title)')
+    .select('id, name, position:positions(title)')
     .eq('studio_id', studioId)
     .not('joined_at', 'is', null)
     .is('left_at', null)
@@ -42,11 +42,11 @@ async function teamOf(studioId: string): Promise<Mate[]> {
     return [];
   }
   return ((data ?? []) as unknown as {
-    id: string; name: string; role: string | null;
+    id: string; name: string;
     position: { title: string } | null;
   }[])
     /* A configured position supersedes the legacy free-text role. */
-    .map((p) => ({ personId: p.id, name: p.name, role: p.position?.title ?? p.role }));
+    .map((p) => ({ personId: p.id, name: p.name, position: p.position?.title ?? null }));
 }
 
 /** Who works here. For a booking that does not exist yet. */
@@ -62,7 +62,7 @@ export async function crewFor(bookingId: string): Promise<OnIt[]> {
   if (!who) return [];
 
   const { data, error } = await db.from('crew')
-    .select('person_id, person:people(name, role, position:positions(title))')
+    .select('person_id, person:people(name, position:positions(title))')
     .eq('studio_id', who.studioId)
     .eq('booking_id', bookingId)
     .order('created_at', { ascending: true });
@@ -74,11 +74,11 @@ export async function crewFor(bookingId: string): Promise<OnIt[]> {
 
   return ((data ?? []) as unknown as {
     person_id: string;
-    person: { name: string; role: string | null; position: { title: string } | null } | null;
+    person: { name: string; position: { title: string } | null } | null;
   }[]).map((row) => ({
     personId: row.person_id,
     name: row.person?.name ?? 'Somebody',
-    role: row.person?.position?.title ?? row.person?.role ?? null,
+    position: row.person?.position?.title ?? null,
   }));
 }
 
@@ -93,7 +93,6 @@ export async function crewFor(bookingId: string): Promise<OnIt[]> {
 export async function putOnBooking(input: {
   bookingId: string;
   personId: string;
-  role?: string | null;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -109,17 +108,10 @@ export async function putOnBooking(input: {
   if (!mate) throw new Error('Only somebody who works here can be put on a booking');
 
   /*
-   * The role given here is written to the PERSON, because that is where a
-   * role lives. Only when it is blank: putting somebody on a booking is not
-   * the place to silently rewrite what they are, and the studio has a team
-   * page for changing it deliberately.
+   * What somebody does on the booking is their position, held on their
+   * record and changed in Team — never written here, where a booking form
+   * would silently rewrite what they are.
    */
-  const role = input.role?.trim() || null;
-  if (role) {
-    await db.from('people').update({ role })
-      .eq('id', input.personId).eq('studio_id', who.studioId)
-      .is('role', null);
-  }
 
   const { error } = await db.from('crew').insert({
     studio_id: who.studioId,
@@ -136,34 +128,6 @@ export async function putOnBooking(input: {
   revalidatePath('/bookings');
   revalidatePath('/dashboard');
   revalidatePath(`/bookings/${input.bookingId}`);
-}
-
-/**
- * What somebody does, changed.
- *
- * On the person, so it changes everywhere they appear — which is the point of
- * the role living there. `bookingId` is only the page to refresh afterwards.
- */
-export async function amendRole(input: {
-  personId: string;
-  role: string | null;
-  bookingId?: string;
-}): Promise<void> {
-  const who = await whoIsAsking();
-  if (!who) throw new Error('Sign in first');
-
-  const { error } = await db.from('people')
-    .update({ role: input.role?.trim() || null })
-    .eq('id', input.personId).eq('studio_id', who.studioId)
-    .not('joined_at', 'is', null);
-
-  if (error) {
-    console.error('Failed to change what they do:', error);
-    throw new Error('Could not do that');
-  }
-
-  revalidatePath('/team');
-  if (input.bookingId) revalidatePath(`/bookings/${input.bookingId}`);
 }
 
 /** Take somebody off a booking. */

@@ -122,7 +122,7 @@ export async function createBooking(input: {
    * record yet. The role is written to the PERSON — it is what they are at
    * the studio, not what they are on this booking.
    */
-  crew?: { personId: string; role?: string | null }[];
+  crew?: { personId: string }[];
   /**
    * When the work happens, and at what hour if that is settled.
    *
@@ -179,7 +179,7 @@ export async function createBooking(input: {
   for (const mate of input.crew ?? []) {
     if (!INVOICE_TOKEN.test(mate.personId) || seen.has(mate.personId)) continue;
     seen.add(mate.personId);
-    crew.push({ person_id: mate.personId, role: mate.role?.trim() || null });
+    crew.push({ person_id: mate.personId });
   }
 
   let invoice = null;
@@ -373,7 +373,7 @@ export async function amendBooking(input: {
    * record yet. The role is written to the PERSON — it is what they are at
    * the studio, not what they are on this booking.
    */
-  crew?: { personId: string; role?: string | null }[];
+  crew?: { personId: string }[];
   on?: string | null;
   at?: string | null;
 }): Promise<void> {

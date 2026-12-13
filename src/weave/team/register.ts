@@ -30,7 +30,7 @@ export function matchesSearch(member: TeamMember, query: string): boolean {
   const haystack = [
     member.name, member.email, member.phone, member.employeeCode,
     member.departmentName, member.positionTitle, member.managerName,
-    member.role, sayEmploymentStatus(employmentStatusOf(member)),
+    sayEmploymentStatus(employmentStatusOf(member)),
   ].filter(Boolean).join(' ').toLowerCase();
   return terms.every((term) => haystack.includes(term));
 }

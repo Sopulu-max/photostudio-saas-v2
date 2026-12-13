@@ -121,7 +121,7 @@ export default async function DepartmentPage({
                     <PersonAvatar name={member.name} url={faceOf(member)} />
                     <span className="q-dash-team-meta">
                       <strong>{member.name}</strong>
-                      <span>{member.positionTitle ?? member.role ?? 'No position'}</span>
+                      <span>{member.positionTitle ?? 'No position'}</span>
                     </span>
                     <EmploymentStatusTag member={member} />
                     <ArrowUpRight size={14} aria-hidden="true" />

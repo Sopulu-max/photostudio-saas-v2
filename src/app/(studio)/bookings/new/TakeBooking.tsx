@@ -44,7 +44,7 @@ function draftFrom(form: StaffBookingForm, data: FormData) {
  * somebody wants after writing a booking down is the booking.
  */
 export function TakeBooking({
-  catalogue, team, occasions, roles, day, today, forms, defaultFormId,
+  catalogue, team, occasions, day, today, forms, defaultFormId,
 }: {
   forms: StaffBookingForm[];
   defaultFormId: string | null;
@@ -52,7 +52,6 @@ export function TakeBooking({
   /** Who works here, so a booking can be staffed as it is written down. */
   team: Mate[];
   occasions: string[];
-  roles: string[];
   /** A day already chosen, when the calendar sent somebody here. */
   day: string;
   today: string;
@@ -140,7 +139,7 @@ export function TakeBooking({
           on: on || null,
           at: at || null,
           packages: pickedPackages,
-          crew: crew.map(({ personId, role }) => ({ personId, role })),
+          crew: crew.map(({ personId }) => ({ personId })),
         });
         if ('problem' in result) {
           if (issueNow) setSetupOverride(true);
@@ -296,7 +295,7 @@ export function TakeBooking({
             <h2 className="q-reading">Team</h2>
             <PickCrew
               team={team}
-              roles={roles}
+              
               staffing={crew}
               onChange={(next) => { setProblem(null); setCrew(next); }}
               disabled={working || creatingTeamMember}

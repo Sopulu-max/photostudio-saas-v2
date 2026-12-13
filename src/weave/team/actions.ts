@@ -10,7 +10,7 @@ import {
 } from './shape';
 
 const MEMBER_SELECT =
-  'id, name, role, email, phone, avatar_path, joined_at, left_at, '
+  'id, name, email, phone, avatar_path, joined_at, left_at, '
   + 'department_id, position_id, manager_id, employee_code, employment_type, address, '
   + 'suspended_at, system_role, work_schedule_id, '
   + 'department:departments!people_department_id_fkey(name), position:positions!people_position_id_fkey(title), '
@@ -19,7 +19,7 @@ const MEMBER_SELECT =
 
 type MemberRow = {
   id: string; name: string; email: string | null; phone: string | null;
-  role: string | null; avatar_path: string | null;
+  avatar_path: string | null;
   joined_at: string; left_at: string | null;
   department_id: string | null; position_id: string | null; manager_id: string | null;
   employee_code: string | null; employment_type: EmploymentType | null; address: string | null;
@@ -37,7 +37,6 @@ function memberOf(row: MemberRow, today: string): TeamMember {
     name: row.name,
     email: row.email,
     phone: row.phone,
-    role: row.role,
     avatarPath: row.avatar_path,
     joinedAt: row.joined_at,
     leftAt: row.left_at,
@@ -203,8 +202,6 @@ export async function team(): Promise<TeamMember[]> {
  * kind of helpfulness that quietly merges two different people.
  */
 export async function addToTeam(input: {
-  /** What they do here. Optional: somebody joins before anybody writes it down. */
-  role?: string | null;
   name: string; email?: string; phone?: string; address?: string | null;
   departmentId?: string | null; positionId?: string | null; managerId?: string | null;
   employmentType?: EmploymentType | null;
@@ -247,7 +244,6 @@ export async function addToTeam(input: {
   const { data, error } = await db.from('people').insert({
     studio_id: who.studioId,
     name,
-    role: input.role?.trim() || null,
     email: input.email?.trim().toLowerCase() || null,
     phone: input.phone?.trim() || null,
     address: input.address?.trim() || null,
@@ -342,7 +338,6 @@ export async function theyReturned(input: { personId: string }): Promise<void> {
 export async function amendMember(input: {
   personId: string;
   name?: string;
-  role?: string | null;
   email?: string | null;
   phone?: string | null;
   address?: string | null;
@@ -365,7 +360,6 @@ export async function amendMember(input: {
     if (!name) throw new Error('A team member needs a name');
     patch.name = name;
   }
-  if (input.role !== undefined) patch.role = input.role?.trim() || null;
   if (input.email !== undefined) patch.email = input.email?.trim().toLowerCase() || null;
   if (input.phone !== undefined) patch.phone = input.phone?.trim() || null;
   if (input.address !== undefined) patch.address = input.address?.trim() || null;

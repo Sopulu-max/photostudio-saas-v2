@@ -188,7 +188,7 @@ export default async function DashboardPage({ searchParams }: {
                       <PersonAvatar name={member.name} url={faces.get(member.avatarPath ?? '') ?? null} />
                       <span className="q-dash-team-meta">
                         <strong>{member.name}</strong>
-                        <span>{member.role ?? 'Role unset'}</span>
+                        <span>{member.positionTitle ?? 'No position'}</span>
                       </span>
                       <span className="q-dash-team-load">{sayLoad(member)}</span>
                       <ArrowUpRight size={14} aria-hidden="true" />

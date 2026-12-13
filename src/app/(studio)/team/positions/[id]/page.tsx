@@ -5,9 +5,9 @@ import { PersonAvatar } from '@/components/PersonAvatar';
 import { whoIsAsking } from '@/weave/studio';
 import { departments, positions, team } from '@/weave/team/actions';
 import { avatarUrls } from '@/weave/people/avatarStorage';
-import { canManagePeople } from '@/weave/team/shape';
+import { canManagePeople, employmentStatusOf } from '@/weave/team/shape';
 import { EmploymentStatusTag } from '../../PeopleRegister';
-import { PositionForm, PositionStatusButton } from '../PositionForm';
+import { PositionAssignForm, PositionForm, PositionRemoveButton, PositionStatusButton } from '../PositionForm';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +28,9 @@ export default async function PositionPage({
   const faceOf = (m: (typeof members)[number]) => (m.avatarPath ? faces.get(m.avatarPath) ?? null : null);
   const canManage = canManagePeople(who.systemRole as never);
   const holders = members.filter((m) => m.positionId === position.id);
+  const assignable = members
+    .filter((m) => employmentStatusOf(m) === 'active' && m.positionId !== position.id)
+    .map((m) => ({ id: m.id, name: m.name }));
 
   const readings = [
     { label: 'Employees', value: String(position.employeeCount), detail: 'Holding this position' },
@@ -67,13 +70,23 @@ export default async function PositionPage({
               {position.employeeCount} {position.employeeCount === 1 ? 'employee' : 'employees'}
             </h2>
           </header>
+
+          {canManage && (
+            <PositionAssignForm
+              positionId={position.id}
+              departmentId={position.departmentId}
+              departmentName={position.departmentName}
+              employees={assignable}
+            />
+          )}
+
           {holders.length === 0 ? (
             <p className="q-dashboard-empty">No employees hold this position</p>
           ) : (
             <ul className="q-dash-team-list">
               {holders.map((member) => (
-                <li key={member.id}>
-                  <Link href={`/team/${member.id}`} className="q-dash-team-row q-plain-link">
+                <li key={member.id} className="q-row q-row-between">
+                  <Link href={`/team/${member.id}`} className="q-dash-team-row q-plain-link q-position-holder-link">
                     <PersonAvatar name={member.name} url={faceOf(member)} />
                     <span className="q-dash-team-meta">
                       <strong>{member.name}</strong>
@@ -82,6 +95,7 @@ export default async function PositionPage({
                     <EmploymentStatusTag member={member} />
                     <ArrowUpRight size={14} aria-hidden="true" />
                   </Link>
+                  {canManage && <PositionRemoveButton personId={member.id} />}
                 </li>
               ))}
             </ul>
