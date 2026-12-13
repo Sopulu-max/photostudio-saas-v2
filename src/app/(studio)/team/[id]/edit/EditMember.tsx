@@ -6,9 +6,12 @@ import { AvatarControls } from '@/components/AvatarControls';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { SuggestedText } from '@/components/SuggestedText';
 import {
-  amendMember, theyLeft, theyReturned,
+  amendMember, setEmploymentStatus,
 } from '@/weave/team/actions';
-import { sayLeaving, worksHere, type TeamMember } from '@/weave/team/shape';
+import {
+  EMPLOYMENT_TYPES, SYSTEM_ROLES, employmentStatusOf, sayLeaving,
+  type EmploymentType, type SystemRole, type TeamMember, type WorkSchedule,
+} from '@/weave/team/shape';
 
 /**
  * Changing somebody who works here.
@@ -18,18 +21,31 @@ import { sayLeaving, worksHere, type TeamMember } from '@/weave/team/shape';
  * screen, and the thing a studio comes to look at — what they are carrying —
  * was pushed above a card twice its height.
  *
- * THE ROLE IS CHANGED HERE. Putting somebody on a booking fills a blank role,
- * because that is the moment a studio first needs the word, but it will not
- * overwrite one — and the crew panel says it is changed on the team page, so
- * this is what that promise means.
+ * THE ROLE IS CHANGED HERE. Putting somebody on a booking fills a blank role, because that is the
+ * moment a studio first needs the word, but it will not overwrite one — and
+ * the crew panel says it is changed on the team page, so this is what that
+ * promise means. A configured position supersedes the free-text role.
  */
-export function EditMember({ member, face, roles }: {
-  member: TeamMember; face: string | null; roles: string[];
+export function EditMember({ member, face, roles, departments, positions, managers, schedules, canAssignSystemRole }: {
+  member: TeamMember;
+  face: string | null;
+  roles: string[];
+  departments: { id: string; name: string }[];
+  positions: { id: string; title: string; departmentId: string }[];
+  managers: { id: string; name: string }[];
+  schedules: WorkSchedule[];
+  canAssignSystemRole: boolean;
 }) {
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [working, start] = useTransition();
+  const [departmentId, setDepartmentId] = useState(member.departmentId ?? '');
+
+  const status = employmentStatusOf(member);
+  const positionOptions = departmentId
+    ? positions.filter((p) => p.departmentId === departmentId)
+    : positions;
 
   const run = (fn: () => Promise<unknown>) => {
     setProblem(null);
@@ -64,24 +80,120 @@ export function EditMember({ member, face, roles }: {
                 role: String(form.get('role') ?? ''),
                 email: String(form.get('email') ?? ''),
                 phone: String(form.get('phone') ?? ''),
+                address: String(form.get('address') ?? ''),
+                departmentId: String(form.get('departmentId') ?? '') || null,
+                positionId: String(form.get('positionId') ?? '') || null,
+                managerId: String(form.get('managerId') ?? '') || null,
+                employmentType: (String(form.get('employmentType') ?? '') || null) as EmploymentType | null,
+                joinedOn: String(form.get('joinedOn') ?? '') || null,
+                workScheduleId: String(form.get('workScheduleId') ?? '') || null,
+                systemRole: canAssignSystemRole
+                  ? (String(form.get('systemRole') ?? '') || null) as SystemRole | null
+                  : undefined,
               });
               router.push(`/team/${member.id}`);
             });
           }}
         >
-          <div className="q-field">
-            <label className="q-label" htmlFor="name">Name</label>
-            <input
-              className="q-input" id="name" name="name"
-              defaultValue={member.name} disabled={working}
-            />
+          <div className="q-people-form-grid">
+            <div className="q-field">
+              <label className="q-label" htmlFor="name">Name</label>
+              <input
+                className="q-input" id="name" name="name"
+                defaultValue={member.name} disabled={working}
+              />
+            </div>
+            <div className="q-field">
+              <label className="q-label" htmlFor="joinedOn">Date joined</label>
+              <input
+                className="q-input" id="joinedOn" name="joinedOn" type="date"
+                defaultValue={member.joinedAt.slice(0, 10)} disabled={working}
+              />
+            </div>
           </div>
 
           <SuggestedText
             label="Role" name="role" placeholder="Search or enter a role" suggestions={roles}
             defaultValue={member.role ?? ''} disabled={working}
-            hint="Shown on every booking for this team member."
+            hint="Shown on bookings when no position is assigned."
           />
+
+          <div className="q-people-form-grid">
+            <div className="q-field">
+              <label className="q-label" htmlFor="departmentId">Department</label>
+              <select
+                className="q-input" id="departmentId" name="departmentId" disabled={working}
+                value={departmentId}
+                onChange={(event) => setDepartmentId(event.target.value)}
+              >
+                <option value="">Unassigned</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="q-field">
+              <label className="q-label" htmlFor="positionId">Position</label>
+              <select
+                className="q-input" id="positionId" name="positionId" disabled={working}
+                defaultValue={member.positionId ?? ''}
+              >
+                <option value="">No position</option>
+                {positionOptions.map((p) => (
+                  <option key={p.id} value={p.id}>{p.title}</option>
+                ))}
+              </select>
+            </div>
+            <div className="q-field">
+              <label className="q-label" htmlFor="managerId">Reporting manager</label>
+              <select
+                className="q-input" id="managerId" name="managerId" disabled={working}
+                defaultValue={member.managerId ?? ''}
+              >
+                <option value="">None assigned</option>
+                {managers.map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="q-field">
+              <label className="q-label" htmlFor="employmentType">Employment type</label>
+              <select
+                className="q-input" id="employmentType" name="employmentType" disabled={working}
+                defaultValue={member.employmentType ?? 'full-time'}
+              >
+                {EMPLOYMENT_TYPES.map(({ value, label }) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="q-field">
+              <label className="q-label" htmlFor="workScheduleId">Work schedule</label>
+              <select
+                className="q-input" id="workScheduleId" name="workScheduleId" disabled={working}
+                defaultValue={member.workScheduleId ?? ''}
+              >
+                <option value="">None assigned</option>
+                {schedules.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </div>
+            {canAssignSystemRole && (
+              <div className="q-field">
+                <label className="q-label" htmlFor="systemRole">System access</label>
+                <select
+                  className="q-input" id="systemRole" name="systemRole" disabled={working}
+                  defaultValue={member.systemRole}
+                >
+                  {SYSTEM_ROLES.map(({ value, label }) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+                <span className="q-meta-sm">Application access, independent of position.</span>
+              </div>
+            )}
+          </div>
 
           <div className="q-field">
             <label className="q-label" htmlFor="email">Email</label>
@@ -99,6 +211,14 @@ export function EditMember({ member, face, roles }: {
             />
           </div>
 
+          <div className="q-field">
+            <label className="q-label" htmlFor="address">Address</label>
+            <textarea
+              className="q-input" id="address" name="address" rows={2}
+              defaultValue={member.address ?? ''} disabled={working}
+            />
+          </div>
+
           <div className="q-row q-row-between">
             <span className="q-meta">{working ? 'Saving' : said ?? ''}</span>
             <button className="q-btn q-btn-primary q-btn-sm" type="submit" disabled={working}>
@@ -110,40 +230,81 @@ export function EditMember({ member, face, roles }: {
 
       <section className="q-card q-stack q-stack-sm">
         <h2 className="q-reading">
-          {worksHere(member) ? 'Works here' : 'No longer works here'}
+          {status === 'active' ? 'Works here' : status === 'suspended' ? 'Suspended' : 'No longer works here'}
         </h2>
-        {worksHere(member) ? (
-          <button
-            type="button" className="q-btn q-btn-ghost q-btn-sm q-start-btn"
-            disabled={working}
-            onClick={() => {
-              /*
-               * Not a block. A studio knows its own business and somebody can
-               * go with bookings still on the books; what must not happen is
-               * finding out afterwards that they were on next week's wedding.
-               */
-              const warn = sayLeaving(member);
-              setSaid(warn ? `${warn} They stay on them.` : null);
-              run(async () => {
-                await theyLeft({ personId: member.id });
+        <span className="q-row q-row-sm">
+          {status === 'active' && (
+            <>
+              <button
+                type="button" className="q-btn q-btn-ghost q-btn-sm q-start-btn" disabled={working}
+                onClick={() => {
+                  if (!window.confirm('Suspend this employee? Sign-in and crew assignment stop until reinstated.')) return;
+                  run(async () => {
+                    await setEmploymentStatus({ personId: member.id, status: 'suspended' });
+                    router.refresh();
+                  });
+                }}
+              >
+                Suspend employee
+              </button>
+              <button
+                type="button" className="q-btn q-btn-ghost q-btn-sm q-start-btn" disabled={working}
+                onClick={() => {
+                  /*
+                   * Not a block. A studio knows its own business and somebody can
+                   * go with bookings still on the books; what must not happen is
+                   * finding out afterwards that they were on next week's wedding.
+                   */
+                  const warn = sayLeaving(member);
+                  setSaid(warn ? `${warn} They stay on them.` : null);
+                  if (!window.confirm('Mark this employee as left?')) return;
+                  run(async () => {
+                    await setEmploymentStatus({ personId: member.id, status: 'inactive' });
+                    router.refresh();
+                  });
+                }}
+              >
+                Mark as left
+              </button>
+            </>
+          )}
+          {status === 'suspended' && (
+            <>
+              <button
+                type="button" className="q-btn q-btn-secondary q-btn-sm q-start-btn" disabled={working}
+                onClick={() => run(async () => {
+                  await setEmploymentStatus({ personId: member.id, status: 'active' });
+                  router.refresh();
+                })}
+              >
+                Reinstate employee
+              </button>
+              <button
+                type="button" className="q-btn q-btn-ghost q-btn-sm q-start-btn" disabled={working}
+                onClick={() => {
+                  if (!window.confirm('Mark this employee as left?')) return;
+                  run(async () => {
+                    await setEmploymentStatus({ personId: member.id, status: 'inactive' });
+                    router.refresh();
+                  });
+                }}
+              >
+                Mark as left
+              </button>
+            </>
+          )}
+          {status === 'inactive' && (
+            <button
+              type="button" className="q-btn q-btn-secondary q-btn-sm q-start-btn" disabled={working}
+              onClick={() => run(async () => {
+                await setEmploymentStatus({ personId: member.id, status: 'active' });
                 router.refresh();
-              });
-            }}
-          >
-            Mark as left
-          </button>
-        ) : (
-          <button
-            type="button" className="q-btn q-btn-secondary q-btn-sm q-start-btn"
-            disabled={working}
-            onClick={() => run(async () => {
-              await theyReturned({ personId: member.id });
-              router.refresh();
-            })}
-          >
-            They are back
-          </button>
-        )}
+              })}
+            >
+              Return to team
+            </button>
+          )}
+        </span>
         {said && <p className="q-note">{said}</p>}
       </section>
 

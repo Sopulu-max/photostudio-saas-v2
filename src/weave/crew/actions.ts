@@ -30,18 +30,23 @@ export type OnIt = Mate;
 
 async function teamOf(studioId: string): Promise<Mate[]> {
   const { data, error } = await db.from('people')
-    .select('id, name, role')
+    .select('id, name, role, position:positions(title)')
     .eq('studio_id', studioId)
     .not('joined_at', 'is', null)
     .is('left_at', null)
+    .is('suspended_at', null)
     .order('joined_at', { ascending: true });
 
   if (error) {
     console.error('Failed to read the team:', error);
     return [];
   }
-  return ((data ?? []) as { id: string; name: string; role: string | null }[])
-    .map((p) => ({ personId: p.id, name: p.name, role: p.role }));
+  return ((data ?? []) as unknown as {
+    id: string; name: string; role: string | null;
+    position: { title: string } | null;
+  }[])
+    /* A configured position supersedes the legacy free-text role. */
+    .map((p) => ({ personId: p.id, name: p.name, role: p.position?.title ?? p.role }));
 }
 
 /** Who works here. For a booking that does not exist yet. */
@@ -57,7 +62,7 @@ export async function crewFor(bookingId: string): Promise<OnIt[]> {
   if (!who) return [];
 
   const { data, error } = await db.from('crew')
-    .select('person_id, person:people(name, role)')
+    .select('person_id, person:people(name, role, position:positions(title))')
     .eq('studio_id', who.studioId)
     .eq('booking_id', bookingId)
     .order('created_at', { ascending: true });
@@ -68,11 +73,12 @@ export async function crewFor(bookingId: string): Promise<OnIt[]> {
   }
 
   return ((data ?? []) as unknown as {
-    person_id: string; person: { name: string; role: string | null } | null;
+    person_id: string;
+    person: { name: string; role: string | null; position: { title: string } | null } | null;
   }[]).map((row) => ({
     personId: row.person_id,
     name: row.person?.name ?? 'Somebody',
-    role: row.person?.role ?? null,
+    role: row.person?.position?.title ?? row.person?.role ?? null,
   }));
 }
 
@@ -98,7 +104,7 @@ export async function putOnBooking(input: {
 
   const { data: mate } = await db.from('people')
     .select('id').eq('id', input.personId).eq('studio_id', who.studioId)
-    .not('joined_at', 'is', null).is('left_at', null)
+    .not('joined_at', 'is', null).is('left_at', null).is('suspended_at', null)
     .maybeSingle();
   if (!mate) throw new Error('Only somebody who works here can be put on a booking');
 

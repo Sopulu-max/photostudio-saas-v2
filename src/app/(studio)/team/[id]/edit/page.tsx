@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { whoIsAsking } from '@/weave/studio';
-import { readMember } from '@/weave/team/actions';
+import { departments, positions, readMember, team } from '@/weave/team/actions';
+import { workSchedules } from '@/weave/team/attendance';
 import { avatarUrls } from '@/weave/people/avatarStorage';
 import { roleSuggestions } from '@/weave/library/queries';
+import { employmentStatusOf } from '@/weave/team/shape';
 import { EditMember } from './EditMember';
 
 export const dynamic = 'force-dynamic';
@@ -27,10 +29,13 @@ export default async function EditMemberPage({
   const member = await readMember(id);
   if (!member) notFound();
 
-  /* The bucket is private, so the URL is minted at the moment of looking. */
-  const [faces, roles] = await Promise.all([
+  const [faces, roles, depts, pos, members, schedules] = await Promise.all([
     avatarUrls(who.studioId, [member.avatarPath]),
     roleSuggestions(who.studioId),
+    departments(),
+    positions(),
+    team(),
+    workSchedules(),
   ]);
   const face = member.avatarPath ? faces.get(member.avatarPath) ?? null : null;
 
@@ -51,7 +56,18 @@ export default async function EditMemberPage({
         </div>
       </header>
 
-      <EditMember member={member} face={face} roles={roles} />
+      <EditMember
+        member={member}
+        face={face}
+        roles={roles}
+        departments={depts.filter((d) => d.status === 'active').map((d) => ({ id: d.id, name: d.name }))}
+        positions={pos.filter((p) => p.status === 'active').map((p) => ({ id: p.id, title: p.title, departmentId: p.departmentId }))}
+        managers={members
+          .filter((m) => m.id !== member.id && employmentStatusOf(m) === 'active')
+          .map((m) => ({ id: m.id, name: m.name }))}
+        schedules={schedules}
+        canAssignSystemRole={who.systemRole === 'owner'}
+      />
     </div>
   );
 }

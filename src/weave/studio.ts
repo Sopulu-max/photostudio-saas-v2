@@ -21,6 +21,8 @@ import { weave } from './db';
  */
 export type Who = {
   userId: string; personId: string; studioId: string; studioName: string;
+  /** What this person may do in the application. Independent of their job. */
+  systemRole: string;
 } | null;
 
 async function resolve(): Promise<Who> {
@@ -57,22 +59,30 @@ async function resolve(): Promise<Who> {
    * A client's own identity needs a resolver of its own, one that deliberately
    * confers NO studio. It does not belong in this function.
    */
+  /*
+   * SUSPENDED IS OUT, AS LEFT IS. Suspension is an employment state, not a
+   * punishment invented here: a suspended employee keeps their row and
+   * their history, but cannot sign in — the same half of the rule as
+   * leaving, reached by the same gate.
+   */
   const { data: memberships } = await weave
     .from('people')
-    .select('id, studio_id, studio:studios(name)')
+    .select('id, studio_id, system_role, studio:studios(name)')
     .eq('auth_user_id', user.id)
     .not('joined_at', 'is', null)
     .is('left_at', null)
+    .is('suspended_at', null)
     .order('created_at', { ascending: true });
 
   const rows = (memberships ?? []) as unknown as
-    { id: string; studio_id: string; studio: { name: string } | null }[];
+    { id: string; studio_id: string; system_role: string | null; studio: { name: string } | null }[];
 
   if (rows.length === 1) {
     const row = rows[0];
     return {
       userId: user.id, personId: row.id, studioId: row.studio_id,
       studioName: row.studio?.name ?? 'Studio',
+      systemRole: row.system_role ?? 'staff',
     };
   }
 

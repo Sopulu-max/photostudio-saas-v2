@@ -38,7 +38,7 @@ it('reads the schedule, delivery counts and work queue for the signed-in studio'
   const studioId = await studio('Dashboard readings test');
   const otherStudioId = await studio('Dashboard isolation test');
   vi.mocked(whoIsAsking).mockResolvedValue({
-    studioId, userId: 'test', personId: 'test', studioName: 'Dashboard readings test',
+    studioId, userId: 'test', personId: 'test', systemRole: 'owner', studioName: 'Dashboard readings test',
   });
 
   const { data: crew } = await db.from('people').insert({
@@ -111,7 +111,7 @@ it('shows active gallery deadlines in date order for the signed-in studio', asyn
   const studioId = await studio('Dashboard deadlines test');
   const otherStudioId = await studio('Dashboard deadline isolation test');
   vi.mocked(whoIsAsking).mockResolvedValue({
-    studioId, userId: 'test', personId: 'test', studioName: 'Dashboard deadlines test',
+    studioId, userId: 'test', personId: 'test', systemRole: 'owner', studioName: 'Dashboard deadlines test',
   });
 
   const { data: booking } = await db.from('bookings').insert({ studio_id: studioId })
@@ -164,7 +164,7 @@ it('traces recorded payments to their invoice and calculates monthly receipts se
   const { data: person } = await db.from('people').insert({ studio_id: studioId, name: 'Dashboard Operator' })
     .select('id').single().throwOnError();
   vi.mocked(whoIsAsking).mockResolvedValue({
-    studioId, personId: person.id, userId: 'test', studioName: 'Dashboard payments test',
+    studioId, personId: person.id, userId: 'test', systemRole: 'owner', studioName: 'Dashboard payments test',
   });
   const { data: booking } = await db.from('bookings').insert({
     studio_id: studioId, occasion: 'Dashboard portrait booking', accepted_at: '2026-11-01T10:00:00Z',
@@ -205,7 +205,7 @@ it('derives revenue series, period deltas, and booking stage/turn breakdowns for
   const { data: person } = await db.from('people').insert({ studio_id: studioId, name: 'Overview Operator' })
     .select('id').single().throwOnError();
   vi.mocked(whoIsAsking).mockResolvedValue({
-    studioId, personId: person.id, userId: 'test', studioName: 'Dashboard overview analytics test',
+    studioId, personId: person.id, userId: 'test', systemRole: 'owner', studioName: 'Dashboard overview analytics test',
   });
 
   const { data: bookings } = await db.from('bookings').insert([

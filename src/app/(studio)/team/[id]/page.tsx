@@ -3,11 +3,18 @@ import { ArrowUpRight } from 'lucide-react';
 import { notFound, redirect } from 'next/navigation';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { whoIsAsking } from '@/weave/studio';
-import { readMember, workOf, type TheirWork } from '@/weave/team/actions';
+import {
+  personActivity, readMember, workOf, type TeamActivityItem, type TheirWork,
+} from '@/weave/team/actions';
+import { attendanceForDate, attendanceHistory, monthlySummaries } from '@/weave/team/attendance';
 import { avatarUrls } from '@/weave/people/avatarStorage';
 import {
-  groupWorkByDay, nextShootOn, sayDone, sayLoad, sayTenure, worksHere,
+  canRecordAttendance, groupWorkByDay, nextShootOn,
+  sayDayStanding, sayDone, sayEmploymentType, sayLoad,
+  saySystemRole, sayTenure, worksHere,
 } from '@/weave/team/shape';
+import { EmploymentStatusTag } from '../PeopleRegister';
+import { ProfileAttendanceActions } from './ProfileAttendanceActions';
 import { sayStage } from '@/weave/bookings/shape';
 
 export const dynamic = 'force-dynamic';
@@ -31,6 +38,28 @@ const dayHeading = new Intl.DateTimeFormat('en-GB', {
 
 function countWord(n: number): string {
   return `${n} ${n === 1 ? 'booking' : 'bookings'}`;
+}
+
+const clock = new Intl.DateTimeFormat('en-GB', {
+  hour: 'numeric', minute: '2-digit', hour12: true,
+});
+
+const monthName = new Intl.DateTimeFormat('en-GB', {
+  month: 'long', year: 'numeric', timeZone: 'UTC',
+});
+
+function activityLabel(item: TeamActivityItem): string {
+  switch (item.action) {
+    case 'joined': return 'Employee added';
+    case 'left': return 'Employee left';
+    case 'rejoined': return 'Employee returned';
+    case 'suspended': return 'Employee suspended';
+    default: {
+      const fields = item.payload ? Object.keys(item.payload) : [];
+      const named = fields.filter((f) => f !== 'status');
+      return named.length > 0 ? `Details updated · ${named.join(', ')}` : 'Details updated';
+    }
+  }
 }
 
 function WorkRow({ work }: { work: TheirWork }) {
@@ -74,8 +103,21 @@ export default async function MemberPage({
 
   const { id } = await params;
 
-  const [member, work] = await Promise.all([readMember(id), workOf(id)]);
+  const todayStr = new Date().toLocaleDateString('en-CA');
+  const monthStart = `${todayStr.slice(0, 7)}-01`;
+  const [member, work, activity, monthRows, history, todayRows] = await Promise.all([
+    readMember(id),
+    workOf(id),
+    personActivity(id),
+    monthlySummaries(todayStr.slice(0, 7)),
+    attendanceHistory({ personId: id, from: monthStart, to: todayStr }),
+    attendanceForDate(todayStr),
+  ]);
   if (!member) notFound();
+
+  const monthSummary = monthRows.find((r) => r.personId === id)?.summary ?? null;
+  const todayRow = todayRows.find((r) => r.personId === id) ?? null;
+  const canRecordSelf = canRecordAttendance(who.systemRole as never) || who.personId === id;
 
   const faces = await avatarUrls(who.studioId, [member.avatarPath]);
   const face = member.avatarPath ? faces.get(member.avatarPath) ?? null : null;
@@ -103,15 +145,17 @@ export default async function MemberPage({
       <header className="q-page-header q-profile-header">
         <div>
           <p className="q-eyebrow">
-            <Link className="q-profile-back" href="/team">Team</Link>
+            <Link className="q-profile-back" href="/team/people">People</Link>
           </p>
           <div className="q-row q-row-sm">
             <PersonAvatar name={member.name} url={face} large />
             <span className="q-stack q-stack-xs">
               <h1 className="q-page-title">{member.name}</h1>
               <p className="q-page-subtitle">
-                {member.role ?? 'No role given'}
+                {member.positionTitle ?? member.role ?? 'No role given'}
                 {!here && <span className="q-profile-former">Former member</span>}
+                {here && member.suspendedAt && <span className="q-profile-former">Suspended</span>}
+                {member.employeeCode && <span className="q-profile-former">{member.employeeCode}</span>}
               </p>
             </span>
           </div>
@@ -122,7 +166,14 @@ export default async function MemberPage({
         </Link>
       </header>
 
-      <dl className="q-dash-readings q-profile-readings">
+      <nav className="q-profile-tabs" aria-label="Employee sections">
+        <a className="q-auth-link" href="#profile-overview">Overview</a>
+        <a className="q-auth-link" href="#profile-employment">Employment</a>
+        <a className="q-auth-link" href="#profile-attendance">Attendance</a>
+        <a className="q-auth-link" href="#profile-activity">Activity</a>
+      </nav>
+
+      <dl id="profile-overview" className="q-dash-readings q-profile-readings">
         {readings.map((reading) => (
           <div key={reading.label} className="q-dash-reading" data-warn={reading.warn || undefined}>
             <dt>{reading.label}</dt>
@@ -133,7 +184,8 @@ export default async function MemberPage({
       </dl>
 
       <div className="q-profile-grid">
-        <aside className="q-card q-profile-card q-dash-span4" aria-labelledby="profile-contact-heading">
+        <div className="q-profile-main q-dash-span4">
+        <aside className="q-card q-profile-card" aria-labelledby="profile-contact-heading">
           <div>
             <h2 id="profile-contact-heading" className="q-section-title">Contact</h2>
           </div>
@@ -156,7 +208,7 @@ export default async function MemberPage({
             </div>
             <div>
               <dt>Role</dt>
-              <dd>{member.role ?? <span className="q-profile-absent">No role given</span>}</dd>
+              <dd>{member.positionTitle ?? member.role ?? <span className="q-profile-absent">No role given</span>}</dd>
             </div>
             <div>
               <dt>Joined</dt>
@@ -168,8 +220,59 @@ export default async function MemberPage({
                 <dd>{on(member.leftAt!)}</dd>
               </div>
             )}
+            {member.address && (
+              <div>
+                <dt>Address</dt>
+                <dd>{member.address}</dd>
+              </div>
+            )}
           </dl>
         </aside>
+
+        <section id="profile-employment" className="q-card q-profile-card" aria-labelledby="profile-employment-heading">
+          <header>
+            <h2 id="profile-employment-heading" className="q-section-title">Employment</h2>
+          </header>
+          <dl className="q-profile-contact">
+            <div>
+              <dt>Employee ID</dt>
+              <dd>{member.employeeCode ?? <span className="q-profile-absent">None assigned</span>}</dd>
+            </div>
+            <div>
+              <dt>Department</dt>
+              <dd>{member.departmentName ?? <span className="q-profile-absent">Unassigned</span>}</dd>
+            </div>
+            <div>
+              <dt>Position</dt>
+              <dd>{member.positionTitle ?? member.role ?? <span className="q-profile-absent">No position</span>}</dd>
+            </div>
+            <div>
+              <dt>Reporting manager</dt>
+              <dd>
+                {member.managerId && member.managerName
+                  ? <Link className="q-auth-link" href={`/team/${member.managerId}`}>{member.managerName}</Link>
+                  : <span className="q-profile-absent">None assigned</span>}
+              </dd>
+            </div>
+            <div>
+              <dt>Employment type</dt>
+              <dd>{sayEmploymentType(member.employmentType)}</dd>
+            </div>
+            <div>
+              <dt>Employment status</dt>
+              <dd><EmploymentStatusTag member={member} /></dd>
+            </div>
+            <div>
+              <dt>Work schedule</dt>
+              <dd>{member.workScheduleName ?? <span className="q-profile-absent">None assigned</span>}</dd>
+            </div>
+            <div>
+              <dt>System access</dt>
+              <dd>{saySystemRole(member.systemRole)}</dd>
+            </div>
+          </dl>
+        </section>
+        </div>
 
         <div className="q-profile-main q-dash-span8">
           <section className="q-card q-profile-card" aria-labelledby="profile-ahead-heading">
@@ -239,6 +342,89 @@ export default async function MemberPage({
               )}
             </section>
           )}
+
+          <section id="profile-attendance" className="q-card q-profile-card" aria-labelledby="profile-attendance-heading">
+            <header>
+              <h2 id="profile-attendance-heading" className="q-reading">Attendance</h2>
+              <p className="q-meta">
+                {monthName.format(new Date(`${todayStr.slice(0, 7)}-01T00:00:00Z`))}
+                {monthSummary && (
+                  <>
+                    {' · '}
+                    {monthSummary.present} present · {monthSummary.late} late · {monthSummary.absent} absent
+                    {monthSummary.halfDay > 0 && ` · ${monthSummary.halfDay} half-days`}
+                    {monthSummary.onLeave > 0 && ` · ${monthSummary.onLeave} on leave`}
+                  </>
+                )}
+              </p>
+            </header>
+
+            {todayRow && (
+              <p className="q-meta">
+                Today · {sayDayStanding(todayRow.status)}
+                {todayRow.checkInAt && ` · in ${clock.format(new Date(todayRow.checkInAt))}`}
+                {todayRow.checkOutAt && ` · out ${clock.format(new Date(todayRow.checkOutAt))}`}
+              </p>
+            )}
+            {here && !member.suspendedAt && (
+              <ProfileAttendanceActions
+                personId={member.id}
+                canRecord={canRecordSelf}
+                hasCheckIn={Boolean(todayRow?.checkInAt)}
+                hasCheckOut={Boolean(todayRow?.checkOutAt)}
+              />
+            )}
+
+            {history.length === 0 ? (
+              <p className="q-dashboard-empty">No attendance recorded this month</p>
+            ) : (
+              <ul className="q-dash-team-list">
+                {history.slice(0, 10).map((row) => (
+                  <li key={row.id} className="q-dash-team-row">
+                    <span className="q-dash-team-meta">
+                      <strong>{short(row.date)}</strong>
+                      <span>
+                        {row.checkInAt ? `In ${clock.format(new Date(row.checkInAt))}` : 'No check-in'}
+                        {row.checkOutAt ? ` · out ${clock.format(new Date(row.checkOutAt))}` : ''}
+                      </span>
+                    </span>
+                    <span className={
+                      row.status === 'late' || row.status === 'absent'
+                        ? 'q-dash-status q-dash-status-warn'
+                        : 'q-dash-status'
+                    }>
+                      {sayDayStanding(row.status)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Link className="q-auth-link" href="/team/attendance">Open attendance register</Link>
+          </section>
+
+          <section id="profile-activity" className="q-card q-profile-card" aria-labelledby="profile-activity-heading">
+            <header>
+              <h2 id="profile-activity-heading" className="q-reading">Activity</h2>
+            </header>
+            {activity.length === 0 ? (
+              <p className="q-dashboard-empty">No activity recorded</p>
+            ) : (
+              <ul className="q-dash-team-list">
+                {activity.map((item) => (
+                  <li key={item.id} className="q-dash-team-row">
+                    <span className="q-dash-team-meta">
+                      <strong>{activityLabel(item)}</strong>
+                      <span>
+                        {item.actorName ?? 'System'}
+                        {' · '}
+                        <time dateTime={item.at}>{dayHeading.format(new Date(item.at))} {clock.format(new Date(item.at))}</time>
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
       </div>
     </div>

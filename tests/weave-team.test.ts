@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  groupWorkByDay, nextShootOn, sayDone, sayLeaving, sayLoad, sayTeam, sayTenure,
-  worksHere, type TeamMember,
+  canManagePeople, canRecordAttendance, deriveDayStanding, employmentStatusOf,
+  groupWorkByDay, monthlySummary, nextShootOn, sayDone, sayLeaving, sayLoad,
+  sayTeam, sayTenure, worksHere, type TeamMember, type WorkSchedule,
 } from '@/weave/team/shape';
+import { applyPeopleFilters, filterPeople, type PeopleFilters } from '@/weave/team/register';
 
 /**
  * Who works here.
@@ -12,7 +14,11 @@ import {
  */
 const member = (over: Partial<TeamMember> & { id: string; name: string }): TeamMember => ({
   email: null, phone: null, joinedAt: '2026-01-01T00:00:00Z', leftAt: null,
-  role: null, avatarPath: null, booked: 0, ...over,
+  role: null, avatarPath: null, booked: 0,
+  departmentId: null, departmentName: null, positionId: null, positionTitle: null,
+  managerId: null, managerName: null, employeeCode: null, employmentType: null,
+  address: null, suspendedAt: null, systemRole: 'staff',
+  workScheduleId: null, workScheduleName: null, ...over,
 });
 
 describe('working here', () => {
@@ -126,5 +132,92 @@ describe('the profile readings', () => {
     expect(groups.map((g) => g.on)).toEqual(['2026-12-13', '2026-12-14', null]);
     expect(groups[0].items.map((w) => w.id)).toEqual(['a', 'b']);
     expect(groups[2].items.map((w) => w.id)).toEqual(['d']);
+  });
+});
+
+describe('employment standing and access', () => {
+  it('derives standing from the timestamps', () => {
+    expect(employmentStatusOf(member({ id: 'a', name: 'Emeka' }))).toBe('active');
+    expect(employmentStatusOf(member({
+      id: 'a', name: 'Emeka', suspendedAt: '2026-12-01T00:00:00Z',
+    }))).toBe('suspended');
+    expect(employmentStatusOf(member({
+      id: 'a', name: 'Emeka', leftAt: '2026-12-01T00:00:00Z', suspendedAt: '2026-11-01T00:00:00Z',
+    }))).toBe('inactive');
+  });
+
+  it('keeps system access apart from the job', () => {
+    expect(canManagePeople('owner')).toBe(true);
+    expect(canManagePeople('admin')).toBe(true);
+    expect(canManagePeople('manager')).toBe(false);
+    expect(canRecordAttendance('manager')).toBe(true);
+    expect(canRecordAttendance('staff')).toBe(false);
+  });
+});
+
+describe('the people directory filters', () => {
+  const filters = (over: Partial<PeopleFilters> = {}): PeopleFilters => ({
+    query: '', departmentId: 'all', positionId: 'all', status: 'all', type: 'all', sort: 'name', ...over,
+  });
+
+  const rows = [
+    member({ id: 'a', name: 'Adaeze Okafor', departmentId: 'd1', departmentName: 'Photography', positionTitle: 'Photographer', employeeCode: 'EMP-001' }),
+    member({ id: 'b', name: 'Bisi Ade', suspendedAt: '2026-12-01T00:00:00Z' }),
+    member({ id: 'c', name: 'Chidi Obi', leftAt: '2026-06-01T00:00:00Z', employmentType: 'contract' }),
+  ];
+
+  it('finds people by code and department', () => {
+    expect(filterPeople(rows, filters({ query: 'emp-001' })).map((m) => m.id)).toEqual(['a']);
+    expect(filterPeople(rows, filters({ departmentId: 'd1' })).map((m) => m.id)).toEqual(['a']);
+    expect(filterPeople(rows, filters({ departmentId: 'none' })).map((m) => m.id)).toEqual(['b', 'c']);
+  });
+
+  it('filters by derived status and type', () => {
+    expect(filterPeople(rows, filters({ status: 'suspended' })).map((m) => m.id)).toEqual(['b']);
+    expect(filterPeople(rows, filters({ type: 'contract' })).map((m) => m.id)).toEqual(['c']);
+    expect(applyPeopleFilters(rows, filters({ status: 'active' })).map((m) => m.id)).toEqual(['a']);
+  });
+});
+
+describe('attendance derivation', () => {
+  const schedule: WorkSchedule = {
+    id: 's1', name: 'Studio hours', days: [1, 2, 3, 4, 5],
+    startTime: '08:00', endTime: '17:00', graceMinutes: 15, status: 'active',
+  };
+  // Monday 2026-12-07, Tuesday 2026-12-08.
+  const base = { schedule, today: '2026-12-08', recordStatus: null, suspended: false };
+
+  it('a past working day with no record is absent; a Saturday is off', () => {
+    expect(deriveDayStanding({ ...base, date: '2026-12-07', nowMinutes: 600 })).toBe('absent');
+    expect(deriveDayStanding({ ...base, date: '2026-12-05', nowMinutes: 600 })).toBe('off');
+  });
+
+  it('today is not checked in until grace passes, then absent', () => {
+    expect(deriveDayStanding({ ...base, date: '2026-12-08', nowMinutes: 490 })).toBe('not-checked-in');
+    expect(deriveDayStanding({ ...base, date: '2026-12-08', nowMinutes: 496 })).toBe('absent');
+  });
+
+  it('a record stands as recorded, and suspension outranks derivation', () => {
+    expect(deriveDayStanding({ ...base, date: '2026-12-07', nowMinutes: 600, recordStatus: 'late' })).toBe('late');
+    expect(deriveDayStanding({ ...base, date: '2026-12-07', nowMinutes: 600, suspended: true })).toBe('suspended');
+  });
+
+  it('a monthly summary counts working days only, up to today', () => {
+    const summary = monthlySummary({
+      schedule,
+      records: [
+        { date: '2026-12-07', status: 'present' },
+        { date: '2026-12-08', status: 'late' },
+      ],
+      month: '2026-12',
+      employedFrom: '2026-12-01',
+      employedTo: null,
+      today: '2026-12-08',
+      suspended: false,
+    });
+    // Working days Dec 1-8 2026: Tue-Fri (1-4), Mon-Tue (7-8) = 6; Sat/Sun off.
+    expect(summary).toEqual({
+      present: 1, late: 1, absent: 4, halfDay: 0, onLeave: 0, recordedWorkingDays: 6,
+    });
   });
 });

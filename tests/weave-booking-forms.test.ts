@@ -34,7 +34,7 @@ afterAll(async () => {
 it('accepts only the published design and preserves the submitted question through edits', async () => {
   const { data: studio } = await db.from('studios').insert({ name: 'Booking form integration test' }).select('id').single().throwOnError();
   studioIds.push(studio.id);
-  const owner = { studioId: studio.id, userId: randomUUID(), personId: randomUUID(), studioName: 'Booking form integration test' };
+  const owner = { studioId: studio.id, userId: randomUUID(), personId: randomUUID(), systemRole: 'owner', studioName: 'Booking form integration test' };
   vi.mocked(whoIsAsking).mockResolvedValue(owner);
   const { id } = await createBookingForm('Portrait requests');
   const draft = (await studioBookingForm(id))!;
@@ -78,7 +78,7 @@ it('keeps the staff default studio scoped and snapshots a staff booking without 
   studioIds.push(other.id);
   const { data: actor } = await db.from('people').insert({ studio_id: studio.id, name: 'Booking operator', joined_at: new Date().toISOString() })
     .select('id').single().throwOnError();
-  const owner = { studioId: studio.id, userId: randomUUID(), personId: actor.id, studioName: 'Default booking form integration test' };
+  const owner = { studioId: studio.id, userId: randomUUID(), personId: actor.id, systemRole: 'owner', studioName: 'Default booking form integration test' };
   vi.mocked(whoIsAsking).mockResolvedValue(owner);
 
   const standard = selectedBookingForm(await staffBookingForms(), await defaultBookingFormId())!;
@@ -137,7 +137,7 @@ it('leaves client selection to request review and collects repeat bookings under
   studioIds.push(studio.id);
   const { data: actor } = await db.from('people').insert({ studio_id: studio.id, name: 'Booking operator', joined_at: new Date().toISOString() })
     .select('id').single().throwOnError();
-  vi.mocked(whoIsAsking).mockResolvedValue({ studioId: studio.id, userId: randomUUID(), personId: actor.id, studioName: 'Client review integration test' });
+  vi.mocked(whoIsAsking).mockResolvedValue({ studioId: studio.id, userId: randomUUID(), personId: actor.id, systemRole: 'owner', studioName: 'Client review integration test' });
 
   const email = 'repeat-client@example.com';
   const firstBookingId = randomUUID();
@@ -187,7 +187,7 @@ it('carries requested packages through review, later edits, and invoice issuance
   studioIds.push(studio.id);
   const { data: actor } = await db.from('people').insert({ studio_id: studio.id, name: 'Booking operator', joined_at: new Date().toISOString() })
     .select('id').single().throwOnError();
-  vi.mocked(whoIsAsking).mockResolvedValue({ studioId: studio.id, userId: randomUUID(), personId: actor.id, studioName: 'Booking packages integration test' });
+  vi.mocked(whoIsAsking).mockResolvedValue({ studioId: studio.id, userId: randomUUID(), personId: actor.id, systemRole: 'owner', studioName: 'Booking packages integration test' });
   const { data: packages } = await db.from('packages').insert([
     { studio_id: studio.id, name: 'Portrait', price: 500_000, currency: 'NGN', published_at: new Date().toISOString() },
     { studio_id: studio.id, name: 'Studio add-on', price: 250_000, currency: 'NGN' },
