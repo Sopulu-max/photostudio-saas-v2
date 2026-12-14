@@ -5,11 +5,11 @@ import { useState, useTransition } from 'react';
 import {
   createServiceCategory, removeServiceCategory, setServiceCategoryStatus, updateServiceCategory,
 } from '@/weave/domains/actions';
-import type { BusinessDomain, ServiceCategory } from '@/weave/domains/shape';
+import type { ServiceDomain, ServiceCategory } from '@/weave/domains/shape';
 
 export function CategoriesManager({ categories, domainsList, canManage }: {
   categories: ServiceCategory[];
-  domainsList: BusinessDomain[];
+  domainsList: ServiceDomain[];
   canManage: boolean;
 }) {
   const router = useRouter();

@@ -7,7 +7,7 @@ import {
   type BookingListEntry, type BookingStage, type Turn,
 } from '@/weave/bookings/shape';
 import {
-  SCHEDULE_VIEWS, applyRegisterFilters, facetCounts, hasActiveFilters, occasionFacets,
+  SCHEDULE_VIEWS, applyRegisterFilters, domainFacets, facetCounts, hasActiveFilters, occasionFacets,
   type RegisterFilters, type RegisterSort, type ScheduleView,
 } from '@/weave/bookings/register';
 import { BookingAgenda } from './BookingAgenda';
@@ -37,17 +37,19 @@ export function BookingList({ bookings, today }: { bookings: BookingListEntry[];
   const [stages, setStages] = useState<BookingStage[]>([]);
   const [turn, setTurn] = useState<Turn | 'all'>('all');
   const [occasions, setOccasions] = useState<string[]>([]);
+  const [domains, setDomains] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<RegisterSort>('soonest');
   const [display, setDisplay] = useState<DisplayView>('agenda');
   const [limit, setLimit] = useState(pageSize);
 
   const filters = useMemo<RegisterFilters>(
-    () => ({ schedule, stages, turn, occasions, query, sort }),
-    [schedule, stages, turn, occasions, query, sort],
+    () => ({ schedule, stages, turn, occasions, domains, query, sort }),
+    [schedule, stages, turn, occasions, domains, query, sort],
   );
   const counts = useMemo(() => facetCounts(bookings, filters, today), [bookings, filters, today]);
   const occasionChips = useMemo(() => occasionFacets(bookings, filters, today), [bookings, filters, today]);
+  const domainChips = useMemo(() => domainFacets(bookings, filters, today), [bookings, filters, today]);
   const matches = useMemo(() => applyRegisterFilters(bookings, filters, today), [bookings, filters, today]);
   const filtered = hasActiveFilters(filters);
 
@@ -67,11 +69,17 @@ export function BookingList({ bookings, today }: { bookings: BookingListEntry[];
     resetLimit();
   }
 
+  function toggleDomain(key: string) {
+    setDomains((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+    resetLimit();
+  }
+
   function clearFilters() {
     setSchedule('all');
     setStages([]);
     setTurn('all');
     setOccasions([]);
+    setDomains([]);
     setQuery('');
     resetLimit();
   }
@@ -146,6 +154,24 @@ export function BookingList({ bookings, today }: { bookings: BookingListEntry[];
             ))}
           </div>
         </div>
+
+        {domainChips.length > 0 && (
+          <div className="q-bookings-facet">
+            <span className="q-bookings-facet-label">Domain</span>
+            <div role="group" aria-label="Domain filters" className="q-bookings-filters">
+              {domainChips.map(({ key, label }) => (
+                <button
+                  type="button" key={key}
+                  aria-pressed={domains.includes(key)}
+                  aria-label={`${label}, ${counts.domains[key] ?? 0} bookings`}
+                  onClick={() => toggleDomain(key)}
+                >
+                  {label}<span className="q-bookings-count">{counts.domains[key] ?? 0}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {occasionChips.length > 0 && (
           <div className="q-bookings-facet">

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect, notFound } from 'next/navigation';
 import { readBooking } from '@/weave/bookings/actions';
 import { whoIsAsking } from '@/weave/studio';
-import { BOOKING_STAGES, sayOccasion, sayWhen } from '@/weave/bookings/shape';
+import { BOOKING_STAGES, sayDelivery, sayOccasion, sayWhen } from '@/weave/bookings/shape';
 import { headers } from 'next/headers';
 import { filesForJob } from '@/weave/files/actions';
 import { galleriesForJob, galleryActivityForJob, galleryTemplates } from '@/weave/galleries/actions';
@@ -10,10 +10,12 @@ import { priceLists } from '@/weave/store/actions';
 import { crewFor, whoCouldBeOnIt } from '@/weave/crew/actions';
 import { bookingBilling } from '@/weave/payments/queries';
 import { bookingPackageChoices } from '@/weave/bookings/packageQueries';
+import { domains, serviceCategories } from '@/weave/domains/actions';
 import { occasionSuggestions } from '@/weave/library/queries';
 import { BookingAnswers } from '@/components/BookingAnswers';
 import { BookingFormAnswers } from '@/components/BookingFormAnswers';
 import { BookingAmend } from './BookingAmend';
+import { BookingClassification } from './BookingClassification';
 import { BookingPayments } from './BookingPayments';
 import { BookingPackages } from './BookingPackages';
 import { Crew } from './Crew';
@@ -43,6 +45,7 @@ function say(action: string, payload: Record<string, unknown>): string {
   }
   if (action === 'invoice_issued') return `Invoice ${payload.number} issued`;
   if (action === 'packages_changed') return 'Packages updated';
+  if (action === 'classified') return 'Classification updated';
   if (action === 'invoice_voided') return 'Invoice voided';
   if (action === 'payment_recorded') return 'Payment recorded';
   if (action === 'payment_voided') return 'Payment entry voided';
@@ -51,6 +54,7 @@ function say(action: string, payload: Record<string, unknown>): string {
     if ('wants' in payload) changed.push('the notes');
     if ('occasion' in payload) changed.push('the occasion');
     if ('occasion_on' in payload) changed.push('the occasion date');
+    if ('delivery_date' in payload) changed.push('the delivery date');
     return changed.length ? `Changed ${changed.join(' and ')}` : 'Changed';
   }
   return action.replace(/_/g, ' ');
@@ -76,7 +80,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
    * nine cheap parallel reads, which is the right trade against making every
    * real one wait.
    */
-  const [booking, onIt, team, files, galleries, galleryActivity, templates, lists, billing, head, occasions, packageCatalogue] = await Promise.all([
+  const [booking, onIt, team, files, galleries, galleryActivity, templates, lists, billing, head, occasions, packageCatalogue, domainList, categoryList] = await Promise.all([
     readBooking(id),
     crewFor(id),
     whoCouldBeOnIt(),
@@ -89,6 +93,8 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
     headers(),
     occasionSuggestions(who.studioId),
     bookingPackageChoices(who.studioId),
+    domains(),
+    serviceCategories(),
   ]);
   if (!booking) notFound();
 
@@ -133,6 +139,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             {booking.wants ?? 'No notes.'}
           </p>
           <p className="q-meta">{sayWhen(booking.on, booking.at)}</p>
+          <p className="q-meta">{sayDelivery(booking.deliveryDate)}</p>
         </div>
         <Link className="q-btn q-btn-secondary q-btn-sm" href="#booking-payments">Payments</Link>
       </header>
@@ -145,6 +152,16 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         */}
       <div className="q-stack q-stack-md">
       <BookingAmend booking={booking} occasions={occasions} />
+
+      {domainList.length > 0 && (
+        <BookingClassification
+          bookingId={booking.id}
+          domainsList={domainList}
+          categories={categoryList}
+          selectedDomainIds={booking.domainIds}
+          serviceCategoryId={booking.serviceCategoryId}
+        />
+      )}
 
       {booking.formSubmission && (
         <section className="q-card q-stack q-stack-sm" aria-labelledby="booking-form-answers-heading">

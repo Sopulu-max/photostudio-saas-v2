@@ -74,6 +74,14 @@ export default async function RequestPage({ params }: {
               })}
             </p>
           )}
+          {ask.answer === 'taken' && ask.deliveryDate && (
+            <p className="q-meta">
+              Delivery promised for{' '}
+              {new Date(`${ask.deliveryDate}T00:00:00`).toLocaleDateString('en-GB', {
+                weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+              })}
+            </p>
+          )}
           {ask.formSubmission && <div className="q-stack q-stack-xs">
             <strong className="q-strong">{ask.formSubmission.title}</strong>
             <BookingFormAnswers submission={ask.formSubmission} />

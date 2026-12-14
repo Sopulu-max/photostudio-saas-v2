@@ -21,6 +21,9 @@ function BoardCard({ booking }: { booking: BookingListEntry }) {
         {sayWhen(booking.on, booking.at)}
         {marker && <> · {marker}</>}
       </p>
+      {booking.deliveryDate && (
+        <p className="q-meta-sm">Delivery {sayWhen(booking.deliveryDate, null)}</p>
+      )}
       <span className="q-bookings-status">
         <BookingStagePicker bookingId={booking.id} stage={booking.stage} compact />
       </span>

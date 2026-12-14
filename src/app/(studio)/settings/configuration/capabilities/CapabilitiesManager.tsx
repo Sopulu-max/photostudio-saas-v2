@@ -5,11 +5,11 @@ import { useState, useTransition } from 'react';
 import {
   createCapability, setCapabilityStatus, updateCapability,
 } from '@/weave/domains/actions';
-import type { BusinessCapability, BusinessDomain } from '@/weave/domains/shape';
+import type { BusinessCapability, ServiceDomain } from '@/weave/domains/shape';
 
 export function CapabilitiesManager({ capabilitiesList, domainsList, canManage }: {
   capabilitiesList: BusinessCapability[];
-  domainsList: BusinessDomain[];
+  domainsList: ServiceDomain[];
   canManage: boolean;
 }) {
   const router = useRouter();

@@ -29,6 +29,19 @@ export const BOOKING_STAGES: { value: BookingStage; label: string }[] = [
   { value: 'delivered', label: 'Delivered' },
 ];
 
+/**
+ * The promised delivery day, said as a statement. The absence is stated —
+ * a booking with no promise made yet is ordinary, and saying so is what
+ * lets a studio see which bookings still owe the client a date.
+ */
+export function sayDelivery(deliveryDate: string | null): string {
+  if (!deliveryDate) return 'No delivery date set';
+  const day = new Date(`${deliveryDate}T00:00:00`).toLocaleDateString('en-GB', {
+    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+  });
+  return `Delivery promised · ${day}`;
+}
+
 /** A stage, in the words the picker shows. One mapping, wherever a stage is read. */
 export function sayStage(stage: BookingStage): string {
   return BOOKING_STAGES.find((s) => s.value === stage)?.label ?? stage;
@@ -82,6 +95,13 @@ export type BookingCard = {
   on: string | null;
   /** A bare clock time — "14:00:00" — with no date and no zone. */
   at: string | null;
+  /** Service domains this booking is for, as configured in Settings. Empty until classified. */
+  domainIds: string[];
+  domainNames: string[];
+  serviceCategoryId: string | null;
+  serviceCategoryName: string | null;
+  /** The day the studio promises to deliver this job. Null is no promise made yet. */
+  deliveryDate: string | null;
 };
 
 export type BookingListEntry = BookingCard & {
@@ -158,6 +178,8 @@ export type RequestAsAsked = {
   wants: string | null;
   formSubmission: BookingFormSubmission | null;
   askedFor: string | null;
+  /** The studio's promised delivery day, once the request is taken. */
+  deliveryDate: string | null;
   requestedAt: string;
   answer: 'waiting' | 'taken' | 'turned away';
   answeredAt: string | null;

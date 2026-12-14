@@ -9,13 +9,14 @@ import { bookingPackageChoices } from './packageQueries';
 import { packageWriteLines } from './packageSelection';
 import type { PackageQuantity } from './shape';
 
-const STAFF_COLUMNS = 'id, title, introduction, ask_date, ask_details, ask_packages, fields, updated_at, is_standard';
+const STAFF_COLUMNS = 'id, title, introduction, ask_date, ask_details, ask_packages, fields, updated_at, is_standard, service_category_id';
 const COLUMNS = `${STAFF_COLUMNS}, public_token, published_at`;
 type StaffRow = {
   id: string; title: string; introduction: string;
   ask_date: boolean; ask_details: boolean; ask_packages: boolean; fields: BookingFormField[];
   updated_at: string;
   is_standard: boolean;
+  service_category_id: string | null;
 };
 type Row = StaffRow & { public_token: string; published_at: string | null };
 
@@ -26,12 +27,28 @@ function designOf(row: StaffRow): BookingFormDesign {
   };
 }
 
-function record(row: Row): StudioBookingForm {
-  return { ...staffRecord(row), token: row.public_token, publishedAt: row.published_at };
+function record(row: Row, domainIds: string[] = []): StudioBookingForm {
+  return { ...staffRecord(row, domainIds), token: row.public_token, publishedAt: row.published_at };
 }
 
-function staffRecord(row: StaffRow): StaffBookingForm {
-  return { ...designOf(row), id: row.id, revisedAt: row.updated_at, isStandard: row.is_standard };
+function staffRecord(row: StaffRow, domainIds: string[] = []): StaffBookingForm {
+  return {
+    ...designOf(row), id: row.id, revisedAt: row.updated_at, isStandard: row.is_standard,
+    domainIds, serviceCategoryId: row.service_category_id,
+  };
+}
+
+/** Form id to its bound domain ids, for every form this studio owns. */
+async function formDomainIds(studioId: string): Promise<Map<string, string[]>> {
+  const { data } = await db.from('form_domains')
+    .select('form_id, domain_id').eq('studio_id', studioId);
+  const out = new Map<string, string[]>();
+  for (const row of (data ?? []) as unknown as { form_id: string; domain_id: string }[]) {
+    const list = out.get(row.form_id) ?? [];
+    list.push(row.domain_id);
+    out.set(row.form_id, list);
+  }
+  return out;
 }
 
 export async function defaultBookingFormId(): Promise<string | null> {
@@ -64,13 +81,16 @@ export async function setDefaultBookingForm(id: string | null): Promise<{ proble
 export async function staffBookingForms(): Promise<StaffBookingForm[]> {
   const who = await whoIsAsking();
   if (!who) return [];
-  const { data, error } = await db.from('booking_forms').select(STAFF_COLUMNS)
-    .eq('studio_id', who.studioId).order('is_standard', { ascending: false }).order('title').order('id');
+  const [{ data, error }, bindings] = await Promise.all([
+    db.from('booking_forms').select(STAFF_COLUMNS)
+      .eq('studio_id', who.studioId).order('is_standard', { ascending: false }).order('title').order('id'),
+    formDomainIds(who.studioId),
+  ]);
   if (error) {
     console.error('Could not read staff booking forms:', error);
     throw new Error('Booking forms unavailable.');
   }
-  return ((data ?? []) as unknown as StaffRow[]).map(staffRecord);
+  return ((data ?? []) as unknown as StaffRow[]).map((row) => staffRecord(row, bindings.get(row.id) ?? []));
 }
 
 export async function studioBookingForms(): Promise<(StudioBookingForm & { submissions: number })[] | null> {
@@ -84,8 +104,9 @@ export async function studioBookingForms(): Promise<(StudioBookingForm & { submi
     console.error('Could not read booking forms:', error);
     return null;
   }
+  const bindings = await formDomainIds(who.studioId);
   return ((data ?? []) as unknown as (Row & { requests: { count: number }[] })[])
-    .map((row) => ({ ...record(row), submissions: row.requests[0]?.count ?? 0 }));
+    .map((row) => ({ ...record(row, bindings.get(row.id) ?? []), submissions: row.requests[0]?.count ?? 0 }));
 }
 
 export async function studioBookingForm(id: string): Promise<StudioBookingForm | null> {
@@ -97,7 +118,10 @@ export async function studioBookingForm(id: string): Promise<StudioBookingForm |
     console.error('Could not read booking form:', error);
     throw new Error('Booking form unavailable.');
   }
-  return data ? record(data as unknown as Row) : null;
+  if (!data) return null;
+  const bindings = await formDomainIds(who.studioId);
+  const row = data as unknown as Row;
+  return record(row, bindings.get(row.id) ?? []);
 }
 
 export async function createBookingForm(title: string): Promise<{ id: string }> {
@@ -117,14 +141,35 @@ export async function createBookingForm(title: string): Promise<{ id: string }> 
 
 export async function saveBookingForm(input: {
   id: string; revisedAt: string; design: BookingFormDesign; publication?: 'publish' | 'unpublish';
+  domainIds?: string[]; serviceCategoryId?: string | null;
 }): Promise<StudioBookingForm> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first.');
   if (!BOOKING_FORM_ID.test(input.id)) throw new Error('Booking form unavailable.');
   const design = validFormDesign(input.design);
+
+  /* The binding is validated against this studio's domains before anything
+   * is written, and a bound category pulls its domain into the binding. */
+  let binding: { domainIds: string[]; serviceCategoryId: string | null } | null = null;
+  if (input.domainIds !== undefined || input.serviceCategoryId !== undefined) {
+    const requested = [...new Set(input.domainIds ?? [])];
+    const { data: owned } = await db.from('service_domains')
+      .select('id').eq('studio_id', who.studioId).in('id', requested.length ? requested : ['00000000-0000-0000-0000-000000000000']);
+    if ((owned ?? []).length !== requested.length) throw new Error('Select domains in this organisation.');
+    const serviceCategoryId = input.serviceCategoryId?.trim() || null;
+    if (serviceCategoryId) {
+      const { data: category } = await db.from('service_categories')
+        .select('id, domain_id').eq('id', serviceCategoryId).eq('studio_id', who.studioId).maybeSingle();
+      if (!category) throw new Error('Select a service category in this organisation.');
+      if (!requested.includes(category.domain_id)) requested.push(category.domain_id);
+    }
+    binding = { domainIds: requested, serviceCategoryId };
+  }
+
   const { data, error } = await db.from('booking_forms').update({
     title: design.title, introduction: design.introduction, ask_date: design.askDate,
     ask_details: design.askDetails, ask_packages: design.askPackages, fields: design.fields,
+    ...(binding ? { service_category_id: binding.serviceCategoryId } : {}),
     ...(input.publication === 'publish' && { published_at: new Date().toISOString() }),
     ...(input.publication === 'unpublish' && { published_at: null }),
   }).eq('studio_id', who.studioId).eq('id', input.id).eq('updated_at', input.revisedAt).select(COLUMNS).maybeSingle();
@@ -133,7 +178,18 @@ export async function saveBookingForm(input: {
     throw new Error('Could not save the booking form.');
   }
   if (!data) throw new Error('This form changed in another session. Reload it before saving.');
-  const saved = record(data as unknown as Row);
+
+  if (binding) {
+    await db.from('form_domains').delete().eq('form_id', input.id).eq('studio_id', who.studioId);
+    if (binding.domainIds.length > 0) {
+      const { error: linkError } = await db.from('form_domains').insert(binding.domainIds.map((domainId) => ({
+        studio_id: who.studioId, form_id: input.id, domain_id: domainId,
+      })));
+      if (linkError) throw new Error('Could not save the booking form.');
+    }
+  }
+
+  const saved = record(data as unknown as Row, binding?.domainIds ?? (await formDomainIds(who.studioId)).get(input.id) ?? []);
   revalidatePath('/bookings/forms');
   revalidatePath('/bookings/new');
   revalidatePath(`/bookings/forms/${input.id}`);
@@ -151,9 +207,18 @@ async function publishedForm(token: string): Promise<{ form: PublicBookingForm; 
   }
   if (!data) return null;
   const row = data as unknown as Row & { studio_id: string; studio: { name: string } | null };
+  const { data: bindings } = await db.from('form_domains')
+    .select('domain_id, domain:service_domains!form_domains_domain_id_fkey(name)')
+    .eq('studio_id', row.studio_id).eq('form_id', row.id);
+  const domains = ((bindings ?? []) as unknown as { domain_id: string; domain: { name: string } | null }[])
+    .flatMap((b) => b.domain ? [{ id: b.domain_id, name: b.domain.name }] : []);
   return {
     studioId: row.studio_id,
-    form: { ...designOf(row), token: row.public_token, revisedAt: row.updated_at, studioName: row.studio?.name ?? 'Studio' },
+    form: {
+      ...designOf(row), token: row.public_token, revisedAt: row.updated_at,
+      studioName: row.studio?.name ?? 'Studio',
+      domains, serviceCategoryId: row.service_category_id,
+    },
   };
 }
 
@@ -171,10 +236,19 @@ export async function publicBookingFormPage(token: string) {
 export async function submitBookingForm(input: {
   token: string; revisedAt: string; name: string; email: string | null; details: string; preferredDate: string;
   answers: Record<string, string>; packages?: PackageQuantity[];
+  /** The domains the client says this booking is for — one of the form's bound domains, or both. */
+  domainIds?: string[];
 }): Promise<{ token: string }> {
-  const current = await publicBookingForm(input.token);
+  const published = await publishedForm(input.token);
+  const current = published?.form ?? null;
   const changed = 'This booking form changed or closed. Reload the page to continue.';
-  if (!current || current.revisedAt !== input.revisedAt) throw new Error(changed);
+  if (!current || !published || current.revisedAt !== input.revisedAt) throw new Error(changed);
+
+  /* The choice is offered only from what the form is bound to — a client
+   * cannot classify a booking into a domain this form does not serve. */
+  const offered = new Set(current.domains.map((d) => d.id));
+  const chosen = [...new Set(input.domainIds ?? [])];
+  if (chosen.some((id) => !offered.has(id))) throw new Error(changed);
   const response = validFormResponse(current, input);
   const packages = packageWriteLines(input.packages ?? []);
   if (packages.length && !current.askPackages) throw new Error(changed);
@@ -191,6 +265,29 @@ export async function submitBookingForm(input: {
     console.error('Could not submit booking form:', error);
     throw new Error('Could not send the booking request.');
   }
+
+  /* The stated choice replaces the binding the RPC stamped at birth. A
+   * bound category keeps its domain standing in the booking regardless. */
+  if (input.domainIds !== undefined) {
+    const { data: created } = await db.from('bookings').select('id')
+      .eq('studio_id', published.studioId).eq('request_token', data).maybeSingle();
+    if (created) {
+      const final = new Set(chosen);
+      if (current.serviceCategoryId) {
+        const { data: category } = await db.from('service_categories').select('domain_id')
+          .eq('id', current.serviceCategoryId).eq('studio_id', published.studioId).maybeSingle();
+        if (category) final.add(category.domain_id);
+      }
+      await db.from('booking_domains').delete()
+        .eq('booking_id', created.id).eq('studio_id', published.studioId);
+      if (final.size > 0) {
+        await db.from('booking_domains').insert([...final].map((domainId) => ({
+          studio_id: published.studioId, booking_id: created.id, domain_id: domainId,
+        })));
+      }
+    }
+  }
+
   revalidatePath('/');
   revalidatePath('/bookings');
   revalidatePath('/bookings/requests');

@@ -94,7 +94,7 @@ export const ROLE_CAPABILITIES: { role: SystemRole; label: string; capabilities:
     label: 'Owner',
     capabilities: [
       'Manage organisation profile, branding and configuration',
-      'Manage business domains, service categories and capabilities',
+      'Manage service domains, service categories and capabilities',
       'Manage people, departments and positions',
       'Assign system roles',
       'Record and correct attendance',
@@ -105,7 +105,7 @@ export const ROLE_CAPABILITIES: { role: SystemRole; label: string; capabilities:
     label: 'Administrator',
     capabilities: [
       'Manage organisation profile, branding and configuration',
-      'Manage business domains, service categories and capabilities',
+      'Manage service domains, service categories and capabilities',
       'Manage people, departments and positions',
       'Record and correct attendance',
     ],

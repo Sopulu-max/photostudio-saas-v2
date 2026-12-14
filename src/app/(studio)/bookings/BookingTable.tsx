@@ -87,6 +87,9 @@ export function BookingTable({ bookings, sort, onSort }: {
                     <time dateTime={booking.on && time ? `${booking.on}T${time}` : booking.on ?? undefined}>
                       {sayWhen(booking.on, booking.at)}
                     </time>
+                    {booking.deliveryDate && (
+                      <span className="q-meta-sm"> · Delivery {sayWhen(booking.deliveryDate, null)}</span>
+                    )}
                   </Link>
                 </td>
                 <td>

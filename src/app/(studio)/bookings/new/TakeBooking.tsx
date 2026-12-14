@@ -14,6 +14,7 @@ import { priceForInvoice } from '@/weave/payments/shape';
 import type { PackageQuantity } from '@/weave/bookings/shape';
 import { adjustPackageQuantity, selectedPackageLines, type PackageChoice } from '@/weave/bookings/packageSelection';
 import { MAX_BOOKING_FORM_ANSWER, selectedBookingForm, type StaffBookingForm } from '@/weave/bookings/formShape';
+import type { ServiceDomain } from '@/weave/domains/shape';
 import { money } from '@/weave/store/shape';
 import { PickClient } from './PickClient';
 import { PickCrew } from './PickCrew';
@@ -44,7 +45,7 @@ function draftFrom(form: StaffBookingForm, data: FormData) {
  * somebody wants after writing a booking down is the booking.
  */
 export function TakeBooking({
-  catalogue, team, occasions, day, today, forms, defaultFormId,
+  catalogue, team, occasions, day, today, forms, defaultFormId, domainsList,
 }: {
   forms: StaffBookingForm[];
   defaultFormId: string | null;
@@ -55,6 +56,8 @@ export function TakeBooking({
   /** A day already chosen, when the calendar sent somebody here. */
   day: string;
   today: string;
+  /** Service domains as configured in Settings. Only active ones are offered. */
+  domainsList: ServiceDomain[];
 }) {
   const router = useRouter();
   const [formOverride, setFormOverride] = useState<string | null>(null);
@@ -70,8 +73,23 @@ export function TakeBooking({
   const [occasionOn, setOccasionOn] = useState('');
   const [on, setOn] = useState(day);
   const [at, setAt] = useState('');
+  const [deliveryDate, setDeliveryDate] = useState('');
   const [packages, setPackages] = useState<PackageQuantity[]>([]);
   const [crew, setCrew] = useState<Mate[]>([]);
+  /*
+   * Which domains this booking is for — said at intake, one or both or
+   * none. Starts from the chosen form's binding and stays editable: the
+   * binding is what the form offers, this is the booking's own answer.
+   */
+  const activeDomains = domainsList.filter((d) => d.status === 'active');
+  const [domainIds, setDomainIds] = useState<string[]>(
+    () => (activeForm?.domainIds ?? []).filter((id) => activeDomains.some((d) => d.id === id)),
+  );
+  const [classifiedFor, setClassifiedFor] = useState(activeForm?.id ?? '');
+  if (activeForm && activeForm.id !== classifiedFor) {
+    setClassifiedFor(activeForm.id);
+    setDomainIds(activeForm.domainIds.filter((id) => activeDomains.some((d) => d.id === id)));
+  }
   const [withInvoice, setWithInvoice] = useState(false);
   const [withPayment, setWithPayment] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -138,8 +156,14 @@ export function TakeBooking({
           occasionOn: occasionOn || null,
           on: on || null,
           at: at || null,
+          deliveryDate: deliveryDate || null,
           packages: pickedPackages,
           crew: crew.map(({ personId }) => ({ personId })),
+          domainIds,
+          /* No category is asked at intake for now — the booking's
+           * classification card can set one later. Sent explicitly so a
+           * form binding cannot smuggle one in unseen. */
+          serviceCategoryId: null,
         });
         if ('problem' in result) {
           if (issueNow) setSetupOverride(true);
@@ -177,6 +201,32 @@ export function TakeBooking({
             setProblem(null);
           }} />
       </header>
+
+      {activeDomains.length > 0 && (
+        <section className="q-stack q-stack-sm" aria-labelledby="new-booking-domains">
+          <h2 className="q-reading" id="new-booking-domains">Service domains</h2>
+          <p className="q-meta">What this booking is for — one domain, both, or neither yet.</p>
+          <fieldset className="q-auth-field">
+            <legend className="q-label">Domains</legend>
+            <span className="q-row q-row-sm" role="group" aria-label="Service domains for this booking">
+              {activeDomains.map((domain) => (
+                <label key={domain.id} className="q-meta">
+                  <input
+                    type="checkbox" checked={domainIds.includes(domain.id)} disabled={working}
+                    onChange={(event) => {
+                      setDomainIds((current) => event.target.checked
+                        ? [...current, domain.id]
+                        : current.filter((id) => id !== domain.id));
+                      setProblem(null);
+                    }}
+                  />{' '}
+                  {domain.name}
+                </label>
+              ))}
+            </span>
+          </fieldset>
+        </section>
+      )}
 
       <section className="q-stack" aria-label="Booking information">
         {activeForm.introduction && <p className="q-meta q-new-booking-introduction">{activeForm.introduction}</p>}
@@ -254,6 +304,18 @@ export function TakeBooking({
                 className="q-input" type="time" value={at} disabled={working}
                 onChange={(e) => { setAt(e.target.value); setProblem(null); }}
               />
+            </label>
+
+            <label className="q-auth-field">
+              <span className="q-label">Delivery date</span>
+              <input
+                className="q-input" type="date" value={deliveryDate} disabled={working}
+                onChange={(e) => { setDeliveryDate(e.target.value); setProblem(null); }}
+              />
+              <span className="q-auth-hint">
+                The date the studio promises to deliver this job. Optional — it can
+                be set on the booking later.
+              </span>
             </label>
           </section>
 

@@ -4,11 +4,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { setPackageClassification } from '@/weave/domains/actions';
-import type { BusinessDomain, ServiceCategory } from '@/weave/domains/shape';
+import type { ServiceDomain, ServiceCategory } from '@/weave/domains/shape';
 
 export function Classification({ packageId, domainsList, categories, selectedDomainIds, serviceCategoryId }: {
   packageId: string;
-  domainsList: BusinessDomain[];
+  domainsList: ServiceDomain[];
   categories: ServiceCategory[];
   selectedDomainIds: string[];
   serviceCategoryId: string | null;
@@ -51,18 +51,18 @@ export function Classification({ packageId, domainsList, categories, selectedDom
       aria-labelledby="package-classification-heading"
     >
       <h2 id="package-classification-heading" className="q-reading">Classification</h2>
-      <p className="q-meta">Business domains and service category for this package.</p>
+      <p className="q-meta">Service domains and service category for this package.</p>
 
       {domainsList.length === 0 ? (
         <p className="q-meta">
           No domains configured.{' '}
-          <Link href="/settings/configuration/domains">Open Business Domains</Link>
+          <Link href="/settings/configuration/domains">Open Service Domains</Link>
         </p>
       ) : (
         <>
           <fieldset className="q-field">
             <legend className="q-label">Domains</legend>
-            <span className="q-row q-row-sm" role="group" aria-label="Business domains">
+            <span className="q-row q-row-sm" role="group" aria-label="Service domains">
               {domainsList.map((domain) => (
                 <label key={domain.id} className="q-meta">
                   <input

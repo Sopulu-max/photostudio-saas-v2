@@ -46,7 +46,7 @@ export async function issueInvoice(bookingId: string, form: FormData): Promise<R
     return { ok: false, problem: error instanceof Error ? error.message : 'Invalid invoice details.' };
   }
   return write(bookingId, 'issue_booking_invoice', {
-    p_description: null, p_currency: invoice.currency, p_total_minor: invoice.total_minor,
+    p_description: invoice.description, p_currency: invoice.currency, p_total_minor: invoice.total_minor,
     p_deposit_minor: invoice.deposit_minor, p_instructions: invoice.instructions,
   });
 }

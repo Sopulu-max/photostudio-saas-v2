@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import { PersonAvatar } from '@/components/PersonAvatar';
-import type { BookingListEntry } from '@/weave/bookings/shape';
+import { sayWhen, type BookingListEntry } from '@/weave/bookings/shape';
 import { groupAgenda, occasionText, turnMarker, type AgendaDay } from '@/weave/bookings/register';
 import { BookingStagePicker } from './BookingStagePicker';
 
@@ -39,6 +39,9 @@ function AgendaRow({ booking }: { booking: BookingListEntry }) {
       </span>
       <span className="q-bookings-turn-cell">
         {marker && <span className="q-bookings-turn">{marker}</span>}
+        {booking.deliveryDate && (
+          <span className="q-meta-sm">Delivery {sayWhen(booking.deliveryDate, null)}</span>
+        )}
       </span>
       <Link className="q-bookings-open q-bookings-cell-link q-plain-link" href={`/bookings/${booking.id}`} aria-label={`Open booking for ${name}`}>
         <ArrowUpRight size={17} aria-hidden="true" />

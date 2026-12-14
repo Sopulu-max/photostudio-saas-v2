@@ -131,13 +131,13 @@ export async function requestBooking(input: {
  */
 export async function requestAsAsked(token: string): Promise<RequestAsAsked | null> {
   const { data } = await db.from('bookings')
-    .select('wants, form_submission, asked_for, requested_at, accepted_at, declined_at, declined_because, '
+    .select('wants, form_submission, asked_for, delivery_date, requested_at, accepted_at, declined_at, declined_because, '
       + 'answered_with, studio:studios(name, slug)')
     .eq('request_token', token).maybeSingle();
   if (!data) return null;
 
   const row = data as unknown as {
-    wants: string | null; asked_for: string | null; requested_at: string | null;
+    wants: string | null; asked_for: string | null; delivery_date: string | null; requested_at: string | null;
     form_submission: BookingFormSubmission | null;
     accepted_at: string | null; declined_at: string | null; declined_because: string | null;
     answered_with: string | null; studio: { name: string; slug: string } | null;
@@ -149,6 +149,7 @@ export async function requestAsAsked(token: string): Promise<RequestAsAsked | nu
     wants: row.wants,
     formSubmission: row.form_submission,
     askedFor: row.asked_for,
+    deliveryDate: row.delivery_date,
     requestedAt: row.requested_at ?? new Date().toISOString(),
     answer: row.accepted_at ? 'taken' : row.declined_at ? 'turned away' : 'waiting',
     answeredAt: row.accepted_at ?? row.declined_at,

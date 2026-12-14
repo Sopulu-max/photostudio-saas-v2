@@ -23,6 +23,8 @@ export type RegisterFilters = {
   turn: Turn | 'all';
   /** Occasion keys (see occasionKey); the empty key is no occasion recorded. Empty means every type. */
   occasions: string[];
+  /** Service domain ids, as configured in Settings. Empty means every domain, classified or not. */
+  domains: string[];
   query: string;
   sort: RegisterSort;
 };
@@ -45,7 +47,7 @@ export function scheduleOf(booking: BookingListEntry, today: string): ScheduleBu
 const sectionRank = (bucket: ScheduleBucket): number =>
   bucket === 'upcoming' ? 0 : bucket === 'unscheduled' ? 1 : 2;
 
-/** Every term must land somewhere: client, occasion, notes, status word, turn word. */
+/** Every term must land somewhere: client, occasion, notes, status word, turn word, domain words. */
 export function matchesSearch(booking: BookingListEntry, query: string): boolean {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return true;
@@ -53,11 +55,12 @@ export function matchesSearch(booking: BookingListEntry, query: string): boolean
     booking.clientName, booking.occasion, booking.wants,
     sayStage(booking.stage), booking.stage,
     sayTurn(booking.turn), booking.turn,
+    ...booking.domainNames, booking.serviceCategoryName, booking.deliveryDate,
   ].filter(Boolean).join(' ').toLowerCase();
   return terms.every((term) => haystack.includes(term));
 }
 
-type Facet = 'schedule' | 'stages' | 'turn' | 'occasions';
+type Facet = 'schedule' | 'stages' | 'turn' | 'occasions' | 'domains';
 
 /**
  * The bookings the filters allow. `omit` drops one facet, which is how the
@@ -75,13 +78,14 @@ export function filterBookings(
     if (omit !== 'stages' && filters.stages.length > 0 && !filters.stages.includes(booking.stage)) return false;
     if (omit !== 'turn' && filters.turn !== 'all' && booking.turn !== filters.turn) return false;
     if (omit !== 'occasions' && filters.occasions.length > 0 && !filters.occasions.includes(occasionKey(booking.occasion))) return false;
+    if (omit !== 'domains' && filters.domains.length > 0 && !booking.domainIds.some((id) => filters.domains.includes(id))) return false;
     return matchesSearch(booking, filters.query);
   });
 }
 
 export function hasActiveFilters(filters: RegisterFilters): boolean {
   return filters.schedule !== 'all' || filters.stages.length > 0 || filters.turn !== 'all'
-    || filters.occasions.length > 0 || filters.query.trim() !== '';
+    || filters.occasions.length > 0 || filters.domains.length > 0 || filters.query.trim() !== '';
 }
 
 export type FacetCounts = {
@@ -89,6 +93,7 @@ export type FacetCounts = {
   stages: Record<BookingStage, number>;
   turns: Record<Turn, number>;
   occasions: Record<string, number>;
+  domains: Record<string, number>;
 };
 
 export function facetCounts(
@@ -100,6 +105,7 @@ export function facetCounts(
   const stageBase = filterBookings(bookings, filters, today, 'stages');
   const turnBase = filterBookings(bookings, filters, today, 'turn');
   const occasionBase = filterBookings(bookings, filters, today, 'occasions');
+  const domainBase = filterBookings(bookings, filters, today, 'domains');
 
   const schedule: Record<ScheduleView, number> = {
     all: scheduleBase.length,
@@ -118,8 +124,42 @@ export function facetCounts(
   const occasions = Object.fromEntries(
     occasionFacetsFrom(occasionBase, [], Number.POSITIVE_INFINITY).map((f) => [f.key, f.count]),
   ) as Record<string, number>;
+  const domains: Record<string, number> = {};
+  for (const booking of domainBase) {
+    for (const id of booking.domainIds) domains[id] = (domains[id] ?? 0) + 1;
+  }
 
-  return { schedule, stages, turns, occasions };
+  return { schedule, stages, turns, occasions, domains };
+}
+
+/**
+ * The domains worth a chip: those present in the set the other filters
+ * allow, most-booked first, with any selected domain kept even below the cut.
+ * Names ride on the bookings themselves (domainIds/domainNames in step), so
+ * a domain deactivated in Settings still reads on the work it classified.
+ */
+export function domainFacets(
+  bookings: BookingListEntry[],
+  filters: RegisterFilters,
+  today: string,
+  limit = 8,
+): { key: string; label: string; count: number }[] {
+  const base = filterBookings(bookings, filters, today, 'domains');
+  const names = new Map<string, string>();
+  const counts = new Map<string, number>();
+  for (const booking of base) {
+    booking.domainIds.forEach((id, i) => {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+      if (!names.has(id) && booking.domainNames[i]) names.set(id, booking.domainNames[i]);
+    });
+  }
+  const all = [...counts.entries()]
+    .map(([key, count]) => ({ key, label: names.get(key) ?? 'Unknown domain', count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  const chosen = new Set(filters.domains);
+  const top = all.slice(0, limit);
+  const extra = all.filter((f) => chosen.has(f.key) && !top.some((t) => t.key === f.key));
+  return [...top, ...extra];
 }
 
 /** Facets for one counted base set: the types present, plus the absence when there is one. */

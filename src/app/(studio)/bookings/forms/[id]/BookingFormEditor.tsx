@@ -12,6 +12,7 @@ import {
   BOOKING_FORM_FIELD_TYPES, MAX_BOOKING_FORM_FIELDS,
   type BookingFormDesign, type BookingFormField, type BookingFormFieldType, type StudioBookingForm,
 } from '@/weave/bookings/formShape';
+import type { ServiceDomain, ServiceCategory } from '@/weave/domains/shape';
 
 function designOf(form: StudioBookingForm): BookingFormDesign {
   const { title, introduction, askDate, askDetails, askPackages, fields } = form;
@@ -20,17 +21,26 @@ function designOf(form: StudioBookingForm): BookingFormDesign {
 
 type Publication = 'publish' | 'unpublish';
 
-export function BookingFormEditor({ form, studioName, origin, catalogue }: {
+export function BookingFormEditor({ form, studioName, origin, catalogue, domainsList, categories }: {
   form: StudioBookingForm; studioName: string; origin: string; catalogue: PackageChoice[];
+  domainsList: ServiceDomain[]; categories: ServiceCategory[];
 }) {
   const [saved, setSaved] = useState(form);
   const [draft, setDraft] = useState(() => designOf(form));
+  const [bindingDomainIds, setBindingDomainIds] = useState<string[]>(form.domainIds);
+  const [bindingCategoryId, setBindingCategoryId] = useState(form.serviceCategoryId ?? '');
+  const activeDomains = domainsList.filter((d) => d.status === 'active');
+  const activeCategories = categories.filter(
+    (c) => c.status === 'active' && activeDomains.some((d) => d.id === c.domainId),
+  );
   const [fieldType, setFieldType] = useState<BookingFormFieldType>('text');
   const [problem, setProblem] = useState('');
   const [notice, setNotice] = useState('');
   const [pending, start] = useTransition();
   const [previewPackages, setPreviewPackages] = useState<PackageQuantity[]>([]);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(designOf(saved));
+  const bindingDirty = JSON.stringify([...bindingDomainIds].sort()) !== JSON.stringify([...saved.domainIds].sort())
+    || bindingCategoryId !== (saved.serviceCategoryId ?? '');
+  const dirty = JSON.stringify(draft) !== JSON.stringify(designOf(saved)) || bindingDirty;
   const path = `/f/${saved.token}`;
 
   function change(patch: Partial<BookingFormDesign>) {
@@ -58,8 +68,11 @@ export function BookingFormEditor({ form, studioName, origin, catalogue }: {
       try {
         const next = await saveBookingForm({
           id: saved.id, revisedAt: saved.revisedAt, design: publication === 'unpublish' ? designOf(saved) : draft, publication,
+          domainIds: bindingDomainIds, serviceCategoryId: bindingCategoryId || null,
         });
         setSaved(next);
+        setBindingDomainIds(next.domainIds);
+        setBindingCategoryId(next.serviceCategoryId ?? '');
         if (publication !== 'unpublish') setDraft(designOf(next));
         setNotice(publication === 'publish' ? 'Form published' : publication === 'unpublish' ? 'Form unpublished' : 'Changes saved');
       } catch (error) {
@@ -124,6 +137,49 @@ export function BookingFormEditor({ form, studioName, origin, catalogue }: {
               <label><input type="checkbox" checked={draft.askDate} onChange={(event) => change({ askDate: event.target.checked })} /> Preferred date</label>
               <label><input type="checkbox" checked={draft.askDetails} onChange={(event) => change({ askDetails: event.target.checked })} /> Notes</label>
               <label><input type="checkbox" checked={draft.askPackages} onChange={(event) => change({ askPackages: event.target.checked })} /> Packages</label>
+            </fieldset>
+            <fieldset className="q-bookform-standard">
+              <legend className="q-label">Service domains</legend>
+              {activeDomains.length === 0 ? (
+                <span className="q-meta-sm">
+                  No domains configured.{' '}
+                  <Link href="/settings/configuration/domains">Open Service Domains</Link>
+                </span>
+              ) : (
+                <>
+                  <span className="q-meta-sm">Bookings from this form are for these domains — said at booking time, one or both.</span>
+                  {activeDomains.map((domain) => (
+                    <label key={domain.id}>
+                      <input
+                        type="checkbox" checked={bindingDomainIds.includes(domain.id)}
+                        onChange={(event) => {
+                          setBindingDomainIds((current) => event.target.checked
+                            ? [...current, domain.id]
+                            : current.filter((id) => id !== domain.id));
+                          setNotice(''); setProblem('');
+                        }}
+                      />{' '}
+                      {domain.name}
+                    </label>
+                  ))}
+                  {activeCategories.length > 0 && (
+                    <label className="q-auth-field">
+                      <span className="q-label">Service category</span>
+                      <select className="q-input" value={bindingCategoryId}
+                        onChange={(event) => { setBindingCategoryId(event.target.value); setNotice(''); setProblem(''); }}>
+                        <option value="">No service category</option>
+                        {activeDomains.filter((d) => activeCategories.some((c) => c.domainId === d.id)).map((domain) => (
+                          <optgroup key={domain.id} label={domain.name}>
+                            {activeCategories.filter((c) => c.domainId === domain.id).map((category) => (
+                              <option key={category.id} value={category.id}>{category.name}</option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
             </fieldset>
             <section className="q-bookform-questions" aria-label="Custom questions">
               <h2 className="q-reading">Custom questions</h2>

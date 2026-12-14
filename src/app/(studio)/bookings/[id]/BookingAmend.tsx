@@ -25,6 +25,7 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
   const [on, setOn] = useState(booking.on ?? '');
   /* Sliced to HH:MM — an <input type="time"> will not take "14:00:00". */
   const [at, setAt] = useState(booking.at?.slice(0, 5) ?? '');
+  const [deliveryDate, setDeliveryDate] = useState(booking.deliveryDate ?? '');
   const [problem, setProblem] = useState<string | null>(null);
   const [working, start] = useTransition();
 
@@ -32,7 +33,8 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
     || occasion !== (booking.occasion ?? '')
     || occasionOn !== (booking.occasionOn ?? '')
     || on !== (booking.on ?? '')
-    || at !== (booking.at?.slice(0, 5) ?? '');
+    || at !== (booking.at?.slice(0, 5) ?? '')
+    || deliveryDate !== (booking.deliveryDate ?? '');
 
   const save = () => {
     setProblem(null);
@@ -45,6 +47,7 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
           occasionOn: occasionOn || null,
           on: on || null,
           at: at || null,
+          deliveryDate: deliveryDate || null,
         });
       } catch (err) {
         setProblem(err instanceof Error ? err.message : 'Could not save that');
@@ -86,6 +89,15 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
         <input
           className="q-input q-input-sm" id="occasionOn" type="date" value={occasionOn}
           onChange={(e) => { setOccasionOn(e.target.value); setProblem(null); }}
+          disabled={working}
+        />
+      </div>
+
+      <div className="q-field">
+        <label className="q-label" htmlFor="deliveryDate">Delivery date</label>
+        <input
+          className="q-input q-input-sm" id="deliveryDate" type="date" value={deliveryDate}
+          onChange={(e) => { setDeliveryDate(e.target.value); setProblem(null); }}
           disabled={working}
         />
       </div>

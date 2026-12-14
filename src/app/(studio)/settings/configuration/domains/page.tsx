@@ -10,7 +10,7 @@ import { DomainsManager } from './DomainsManager';
 
 export const dynamic = 'force-dynamic';
 
-export default async function BusinessDomainsPage() {
+export default async function ServiceDomainsPage() {
   const who = await whoIsAsking();
   if (!who) redirect('/login');
 
@@ -23,7 +23,7 @@ export default async function BusinessDomainsPage() {
     <div className="q-page q-people-index">
       <header className="q-page-header q-people-heading">
         <div>
-          <h1 className="q-page-title">Business Domains</h1>
+          <h1 className="q-page-title">Service Domains</h1>
           <p className="q-page-subtitle">Broad areas of activity, in the organisation&rsquo;s own words</p>
         </div>
       </header>

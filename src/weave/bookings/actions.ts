@@ -12,6 +12,13 @@ import { captureBookingFormResponse } from './formValidation';
 import { BOOKING_STAGES, type BookingListEntry, type BookingStage, type PackageAnswer, type PackageQuantity, type Turn } from './shape';
 import { packageWriteLines } from './packageSelection';
 
+/** A YYYY-MM-DD day that exists on a calendar (2026-02-30 does not). */
+function validDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(day.valueOf()) && day.toISOString().slice(0, 10) === value;
+}
+
 /**
  * Bookings, read as a board.
  *
@@ -37,13 +44,17 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
    * either sit in these four columns would misreport the day's load, which is
    * the one thing this board exists not to do.
    */
-  const { data, error } = await db
-    .from('bookings')
-    .select('id, wants, turn, stage, occasion, occasion_on, scheduled_for, at, created_at, client:people(name, avatar_path)')
-    .eq('studio_id', who.studioId)
-    .eq('client.studio_id', who.studioId)
-    .not('accepted_at', 'is', null)
-    .order('created_at', { ascending: false });
+  const [{ data, error }, links, domainRows, categoryRows] = await Promise.all([
+    db.from('bookings')
+      .select('id, wants, turn, stage, occasion, occasion_on, scheduled_for, at, created_at, service_category_id, delivery_date, client:people(name, avatar_path)')
+      .eq('studio_id', who.studioId)
+      .eq('client.studio_id', who.studioId)
+      .not('accepted_at', 'is', null)
+      .order('created_at', { ascending: false }),
+    db.from('booking_domains').select('booking_id, domain_id').eq('studio_id', who.studioId),
+    db.from('service_domains').select('id, name').eq('studio_id', who.studioId),
+    db.from('service_categories').select('id, name').eq('studio_id', who.studioId),
+  ]);
 
   if (error) {
     console.error('Failed to read the board:', error);
@@ -54,23 +65,48 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
     id: string; wants: string | null; turn: Turn; stage: BookingStage;
     occasion: string | null; occasion_on: string | null;
     scheduled_for: string | null; at: string | null; created_at: string;
+    service_category_id: string | null; delivery_date: string | null;
     client: { name: string; avatar_path: string | null } | null;
   }[];
 
+  const domainNames = new Map(
+    ((domainRows.data ?? []) as unknown as { id: string; name: string }[]).map((d) => [d.id, d.name]),
+  );
+  const categoryNames = new Map(
+    ((categoryRows.data ?? []) as unknown as { id: string; name: string }[]).map((c) => [c.id, c.name]),
+  );
+  const domainsByBooking = new Map<string, string[]>();
+  for (const link of (links.data ?? []) as unknown as { booking_id: string; domain_id: string }[]) {
+    const list = domainsByBooking.get(link.booking_id) ?? [];
+    list.push(link.domain_id);
+    domainsByBooking.set(link.booking_id, list);
+  }
+
   const faces = includeAvatars ? await avatarUrls(who.studioId, rows.map((row) => row.client?.avatar_path ?? null)) : null;
-  const cards = rows.map((r) => ({
-    id: r.id,
-    wants: r.wants,
-    clientName: r.client?.name ?? null,
-    avatarUrl: faces?.get(r.client?.avatar_path ?? '') ?? null,
-    turn: r.turn,
-    stage: r.stage,
-    occasion: r.occasion,
-    occasionOn: r.occasion_on,
-    on: r.scheduled_for,
-    at: r.at,
-    createdAt: r.created_at,
-  }));
+  const cards = rows.map((r) => {
+    const domainIds = domainsByBooking.get(r.id) ?? [];
+    return {
+      id: r.id,
+      wants: r.wants,
+      clientName: r.client?.name ?? null,
+      avatarUrl: faces?.get(r.client?.avatar_path ?? '') ?? null,
+      turn: r.turn,
+      stage: r.stage,
+      occasion: r.occasion,
+      occasionOn: r.occasion_on,
+      on: r.scheduled_for,
+      at: r.at,
+      createdAt: r.created_at,
+      domainIds,
+      domainNames: domainIds.flatMap((id) => {
+        const name = domainNames.get(id);
+        return name ? [name] : [];
+      }),
+      serviceCategoryId: r.service_category_id,
+      serviceCategoryName: r.service_category_id ? categoryNames.get(r.service_category_id) ?? null : null,
+      deliveryDate: r.delivery_date,
+    };
+  });
 
   /*
    * Soonest first, undated last. A booking with no day is a real state and the
@@ -124,6 +160,15 @@ export async function createBooking(input: {
    */
   crew?: { personId: string }[];
   /**
+   * The service domains this booking is for, as configured in Settings —
+   * one, both, or none. Undefined means "the chosen form's binding stands";
+   * an explicit list (even empty) is the studio's stated choice at intake
+   * and wins. The RPC stamps the resolved classification onto the booking
+   * in the same transaction.
+   */
+  domainIds?: string[];
+  serviceCategoryId?: string | null;
+  /**
    * When the work happens, and at what hour if that is settled.
    *
    * Columns on the booking. `weave.occasions` held this and was removed: a
@@ -139,6 +184,8 @@ export async function createBooking(input: {
   on?: string | null;
   at?: string | null;
   packages?: PackageQuantity[];
+  /** The day the studio promises to deliver this job. Optional at intake. */
+  deliveryDate?: string | null;
 }): Promise<{ id: string } | { problem: string }> {
   const who = await whoIsAsking();
   if (!who) return { problem: 'Sign in to start a booking.' };
@@ -163,6 +210,9 @@ export async function createBooking(input: {
   const on = input.on?.trim() || null;
   const at = input.at?.trim() || null;
   if (at && !on) return { problem: 'A time needs a date.' };
+
+  const deliveryDate = input.deliveryDate?.trim() || null;
+  if (deliveryDate && !validDay(deliveryDate)) return { problem: 'Enter a valid delivery date.' };
 
   const id = input.bookingId;
   if (!INVOICE_TOKEN.test(id)) return { problem: 'Reload the form to start a booking.' };
@@ -195,6 +245,43 @@ export async function createBooking(input: {
     }
   }
 
+  /*
+   * Resolve the classification before anything is written. An explicit
+   * choice at intake stands — including an empty one, which says "none of
+   * these". Without one, the chosen form's binding stands. Either way the
+   * ids are checked against this studio's own configuration, and a chosen
+   * category pulls its domain in.
+   */
+  let domainIds = input.domainIds;
+  let serviceCategoryId = input.serviceCategoryId;
+  if ((domainIds === undefined || serviceCategoryId === undefined) && input.form) {
+    const [{ data: boundForm }, { data: boundLinks }] = await Promise.all([
+      db.from('booking_forms').select('service_category_id')
+        .eq('id', input.form.id).eq('studio_id', who.studioId).maybeSingle(),
+      db.from('form_domains').select('domain_id')
+        .eq('form_id', input.form.id).eq('studio_id', who.studioId),
+    ]);
+    if (domainIds === undefined) {
+      domainIds = ((boundLinks ?? []) as unknown as { domain_id: string }[]).map((l) => l.domain_id);
+    }
+    if (serviceCategoryId === undefined) {
+      serviceCategoryId = (boundForm as { service_category_id: string | null } | null)?.service_category_id ?? null;
+    }
+  }
+  domainIds = [...new Set(domainIds ?? [])];
+  serviceCategoryId = serviceCategoryId?.trim() || null;
+  if (domainIds.length > 0 || serviceCategoryId) {
+    const { data: owned } = await db.from('service_domains').select('id')
+      .eq('studio_id', who.studioId).in('id', domainIds.length ? domainIds : ['00000000-0000-0000-0000-000000000000']);
+    if ((owned ?? []).length !== domainIds.length) return { problem: 'Select domains in this organisation.' };
+  }
+  if (serviceCategoryId) {
+    const { data: category } = await db.from('service_categories').select('id, domain_id')
+      .eq('id', serviceCategoryId).eq('studio_id', who.studioId).maybeSingle();
+    if (!category) return { problem: 'Select a service category in this organisation.' };
+    if (!domainIds.includes(category.domain_id)) domainIds.push(category.domain_id);
+  }
+
   const args = {
     p_studio_id: who.studioId, p_actor_id: who.personId, p_booking_id: id,
     p_booking: {
@@ -202,7 +289,8 @@ export async function createBooking(input: {
       client_name: name, client_email: email, client_phone: phone,
       wants: input.wants?.trim() || null, packages,
       occasion: input.occasion?.trim() || null, occasion_on: input.occasionOn?.trim() || null,
-      scheduled_for: on, at, crew,
+      scheduled_for: on, at, crew, delivery_date: deliveryDate,
+      domain_ids: domainIds, service_category_id: serviceCategoryId,
     },
     p_invoice: invoice,
   };
@@ -292,6 +380,11 @@ export type BookingDetail = {
   occasionOn: string | null;
   on: string | null;
   at: string | null;
+  domainIds: string[];
+  domainNames: string[];
+  serviceCategoryId: string | null;
+  serviceCategoryName: string | null;
+  deliveryDate: string | null;
   startedAt: string;
   history: { id: string; action: string; at: string; payload: Record<string, unknown> }[];
 };
@@ -300,10 +393,10 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
   const who = await whoIsAsking();
   if (!who) return null;
 
-  const [booking, log] = await Promise.all([
+  const [booking, log, links, domainRows, categoryRows] = await Promise.all([
     db.from('bookings')
       .select('id, wants, package_answers, form_submission, turn, stage, occasion, occasion_on, asked_for, scheduled_for, '
-        + 'at, created_at, client_id, requester_name, client:people(name)')
+        + 'at, created_at, client_id, requester_name, service_category_id, delivery_date, client:people(name)')
       .eq('id', id)
       .eq('studio_id', who.studioId)
       .eq('client.studio_id', who.studioId)
@@ -314,6 +407,10 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
       .eq('subject_type', 'booking')
       .eq('subject_id', id)
       .order('at', { ascending: false }),
+    db.from('booking_domains').select('domain_id')
+      .eq('studio_id', who.studioId).eq('booking_id', id),
+    db.from('service_domains').select('id, name').eq('studio_id', who.studioId),
+    db.from('service_categories').select('id, name').eq('studio_id', who.studioId),
   ]);
 
   if (booking.error) {
@@ -326,8 +423,17 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
     id: string; wants: string | null; package_answers: PackageAnswer[]; form_submission: BookingFormSubmission | null; turn: Turn; stage: BookingStage;
     occasion: string | null; occasion_on: string | null;
     asked_for: string | null; scheduled_for: string | null; at: string | null;
-    created_at: string; client_id: string | null; requester_name: string | null; client: { name: string } | null;
+    created_at: string; client_id: string | null; requester_name: string | null;
+    service_category_id: string | null; delivery_date: string | null; client: { name: string } | null;
   };
+
+  const domainNameById = new Map(
+    ((domainRows.data ?? []) as unknown as { id: string; name: string }[]).map((d) => [d.id, d.name]),
+  );
+  const categoryNameById = new Map(
+    ((categoryRows.data ?? []) as unknown as { id: string; name: string }[]).map((c) => [c.id, c.name]),
+  );
+  const domainIds = ((links.data ?? []) as unknown as { domain_id: string }[]).map((l) => l.domain_id);
 
   return {
     id: row.id,
@@ -344,6 +450,14 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
     occasionOn: row.occasion_on,
     on: row.scheduled_for,
     at: row.at,
+    domainIds,
+    domainNames: domainIds.flatMap((id) => {
+      const name = domainNameById.get(id);
+      return name ? [name] : [];
+    }),
+    serviceCategoryId: row.service_category_id,
+    serviceCategoryName: row.service_category_id ? categoryNameById.get(row.service_category_id) ?? null : null,
+    deliveryDate: row.delivery_date,
     startedAt: row.created_at,
     history: (log.data ?? []) as BookingDetail['history'],
   };
@@ -376,6 +490,7 @@ export async function amendBooking(input: {
   crew?: { personId: string }[];
   on?: string | null;
   at?: string | null;
+  deliveryDate?: string | null;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -386,6 +501,11 @@ export async function amendBooking(input: {
   if (input.occasionOn !== undefined) patch.occasion_on = input.occasionOn?.trim() || null;
   if (input.on !== undefined) patch.scheduled_for = input.on?.trim() || null;
   if (input.at !== undefined) patch.at = input.at?.trim() || null;
+  if (input.deliveryDate !== undefined) {
+    const deliveryDate = input.deliveryDate?.trim() || null;
+    if (deliveryDate && !validDay(deliveryDate)) throw new Error('Enter a valid delivery date.');
+    patch.delivery_date = deliveryDate;
+  }
   if (Object.keys(patch).length === 0) return;
 
   /* The same rule the table enforces, said as a sentence. */

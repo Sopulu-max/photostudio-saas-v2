@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 
 const items = [
   { href: '/settings/configuration', label: 'General' },
-  { href: '/settings/configuration/domains', label: 'Domains' },
+  { href: '/settings/configuration/domains', label: 'Service Domains' },
   { href: '/settings/configuration/categories', label: 'Service Categories' },
   { href: '/settings/configuration/capabilities', label: 'Capabilities' },
 ];

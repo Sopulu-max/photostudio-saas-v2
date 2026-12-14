@@ -8,7 +8,10 @@ import { PackageLines } from '@/components/PackageLines';
 import { issueInvoice, recordPayment, voidInvoice, voidPayment } from '@/weave/payments/actions';
 import { invoiceBalance, type BookingBilling } from '@/weave/payments/shape';
 
-type Confirm = { kind: 'invoice' } | { kind: 'payment'; id: string };
+type Panel = 'issue' | 'additional' | null;
+type Confirm =
+  | { kind: 'invoice'; invoiceId: string }
+  | { kind: 'payment'; invoiceId: string; id: string };
 type Result = Awaited<ReturnType<typeof issueInvoice>>;
 
 export function BookingPayments({ bookingId, billing, origin, today }: {
@@ -17,19 +20,31 @@ export function BookingPayments({ bookingId, billing, origin, today }: {
   origin: string;
   today: string;
 }) {
-  const [panel, setPanel] = useState<'issue' | 'record' | null>(null);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [recordFor, setRecordFor] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [working, start] = useTransition();
   const paymentKey = useRef<string | null>(null);
   const invoices = billing?.invoices ?? [];
-  const active = invoices.find((invoice) => invoice.voidedAt === null);
+  /* Newest first from the query; the booking reads oldest first. */
+  const activeInvoices = invoices.filter((invoice) => invoice.voidedAt === null).reverse();
   const archived = invoices.filter((invoice) => invoice.voidedAt !== null);
-  const totals = active ? invoiceBalance(active) : null;
+  const additionalCurrency = activeInvoices[0]?.currency ?? null;
 
-  const open = (next: 'issue' | 'record' | null) => {
+  const open = (next: Panel) => {
     setPanel(next);
+    setRecordFor(null);
+    setConfirm(null);
+    setProblem(null);
+    setNotice(null);
+  };
+
+  const openRecord = (invoiceId: string) => {
+    paymentKey.current = null;
+    setPanel(null);
+    setRecordFor(invoiceId);
     setConfirm(null);
     setProblem(null);
     setNotice(null);
@@ -47,6 +62,7 @@ export function BookingPayments({ bookingId, billing, origin, today }: {
         }
         paymentKey.current = null;
         setPanel(null);
+        setRecordFor(null);
         setConfirm(null);
         setNotice(message);
       } catch {
@@ -61,13 +77,12 @@ export function BookingPayments({ bookingId, billing, origin, today }: {
     run(() => issueInvoice(bookingId, form), 'Invoice issued.');
   };
 
-  const onRecord = (event: FormEvent<HTMLFormElement>) => {
+  const onRecord = (invoiceId: string) => (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!active) return;
     const form = new FormData(event.currentTarget);
     const id = paymentKey.current ?? crypto.randomUUID();
     paymentKey.current = id;
-    run(() => recordPayment(bookingId, active.id, id, form), 'Payment recorded.');
+    run(() => recordPayment(bookingId, invoiceId, id, form), 'Payment recorded.');
   };
 
   const copyLink = async (url: string) => {
@@ -81,19 +96,23 @@ export function BookingPayments({ bookingId, billing, origin, today }: {
     }
   };
 
-  const invoicePath = active ? `/invoice/${active.shareToken}` : null;
   const price = billing?.price;
+  const headingStatus = activeInvoices.length === 1
+    ? invoiceBalance(activeInvoices[0]).status
+    : activeInvoices.length > 1
+      ? `${activeInvoices.length} active invoices`
+      : null;
 
   return (
     <section className="q-card q-stack q-stack-sm q-dashboard-target" id="booking-payments" aria-labelledby="booking-payments-heading">
       <div className="q-row q-row-between">
         <h2 className="q-section-title" id="booking-payments-heading">Payments</h2>
-        {totals && <span className="q-meta">{totals.status}</span>}
+        {headingStatus && <span className="q-meta">{headingStatus}</span>}
       </div>
       {billing === null && <p className="q-note q-note-bad">Booking payments unavailable</p>}
       {billing && !billing.confirmed && <p className="q-empty">Invoice available once the booking is confirmed</p>}
-      {billing?.confirmed && !active && price?.source === 'unavailable' && <p className="q-empty">{price.problem}</p>}
-      {billing?.confirmed && !active && price?.source !== 'unavailable' && panel !== 'issue' && (
+      {billing?.confirmed && activeInvoices.length === 0 && price?.source === 'unavailable' && <p className="q-empty">{price.problem}</p>}
+      {billing?.confirmed && activeInvoices.length === 0 && price?.source !== 'unavailable' && panel !== 'issue' && (
         <div className="q-row q-row-between">
           <p className="q-empty">No active invoice</p>
           <button className="q-btn q-btn-primary q-btn-sm" type="button" onClick={() => open('issue')}>
@@ -101,7 +120,7 @@ export function BookingPayments({ bookingId, billing, origin, today }: {
           </button>
         </div>
       )}
-      {billing?.confirmed && !active && price && price.source !== 'unavailable' && panel === 'issue' && (
+      {billing?.confirmed && activeInvoices.length === 0 && price && price.source !== 'unavailable' && panel === 'issue' && (
         <form className="q-stack q-stack-sm" onSubmit={onIssue}>
           <InvoiceFields price={price} packageLines={billing.packages} disabled={working} />
           <div className="q-row q-row-sm">
@@ -113,68 +132,114 @@ export function BookingPayments({ bookingId, billing, origin, today }: {
         </form>
       )}
 
-      {active && totals && invoicePath && (
-        <>
-          <div className="q-stack q-stack-xs">
-            <strong className="q-strong">Invoice {active.number} · {active.currency}</strong>
-            {active.packageLines.length === 0 && <span className="q-meta q-invoice-text">{active.description}</span>}
-          </div>
-          {active.packageLines.length > 0 && <PackageLines lines={active.packageLines} currency={active.currency} />}
-          <InvoiceAmounts invoice={active} packageLines={active.packageLines} />
-          <div className="q-row q-row-sm">
-            {totals.balance > 0 && panel !== 'record' && (
-              <button className="q-btn q-btn-primary q-btn-sm" type="button" onClick={() => open('record')} disabled={working}>
-                Record payment
+      {activeInvoices.map((active) => {
+        const totals = invoiceBalance(active);
+        const invoicePath = `/invoice/${active.shareToken}`;
+        const recording = recordFor === active.id && totals.balance > 0;
+        return (
+          <div key={active.id} className="q-stack q-stack-xs">
+            <div className="q-stack q-stack-xs">
+              <div className="q-row q-row-between">
+                <strong className="q-strong">Invoice {active.number} · {active.currency}</strong>
+                <span className="q-meta">{totals.status}</span>
+              </div>
+              {active.packageLines.length === 0 && <span className="q-meta q-invoice-text">{active.description}</span>}
+            </div>
+            {active.packageLines.length > 0 && <PackageLines lines={active.packageLines} currency={active.currency} />}
+            <InvoiceAmounts invoice={active} packageLines={active.packageLines} />
+            <div className="q-row q-row-sm">
+              {totals.balance > 0 && !recording && (
+                <button className="q-btn q-btn-primary q-btn-sm" type="button" onClick={() => openRecord(active.id)} disabled={working}>
+                  Record payment
+                </button>
+              )}
+              <a className="q-btn q-btn-secondary q-btn-xs" href={invoicePath} target="_blank" rel="noopener noreferrer">
+                View invoice
+              </a>
+              <button className="q-btn q-btn-ghost q-btn-xs" type="button" onClick={() => void copyLink(`${origin}${invoicePath}`)}>
+                Copy invoice link
               </button>
+            </div>
+            {recording && (
+              <form className="q-stack q-stack-sm q-invoice-form" onSubmit={onRecord(active.id)}>
+                <PaymentFields currency={active.currency} maxMinor={totals.balance} today={today} disabled={working} />
+                <div className="q-row q-row-sm">
+                  <button className="q-btn q-btn-primary q-btn-sm" type="submit" disabled={working}>
+                    {working ? 'Recording payment' : 'Save payment'}
+                  </button>
+                  <button className="q-btn q-btn-ghost q-btn-xs" type="button" disabled={working} onClick={() => open(null)}>Cancel</button>
+                </div>
+              </form>
             )}
-            <a className="q-btn q-btn-secondary q-btn-xs" href={invoicePath} target="_blank" rel="noopener noreferrer">
-              View invoice
-            </a>
-            <button className="q-btn q-btn-ghost q-btn-xs" type="button" onClick={() => void copyLink(`${origin}${invoicePath}`)}>
-              Copy invoice link
-            </button>
+            <section className="q-stack q-stack-xs">
+              <h3 className="q-reading">Payment history</h3>
+              <InvoicePaymentHistory invoice={active} busy={working}
+                onVoid={(id) => { open(null); setConfirm({ kind: 'payment', invoiceId: active.id, id }); }} />
+            </section>
+            {active.receivedMinor === 0 && confirm?.kind !== 'invoice' && (
+              <div className="q-row">
+                <button className="q-btn q-btn-ghost q-btn-xs" type="button" disabled={working}
+                  onClick={() => { open(null); setConfirm({ kind: 'invoice', invoiceId: active.id }); }}>
+                  Void invoice
+                </button>
+              </div>
+            )}
+            {confirm && confirm.invoiceId === active.id && (
+              <div className="q-stack q-stack-xs q-invoice-form">
+                <p className="q-note">{confirm.kind === 'invoice'
+                  ? 'Void this invoice? The recorded invoice stays in the booking history.'
+                  : 'Void this entry? The balance will change. This action does not send a refund.'}</p>
+                <div className="q-row q-row-sm">
+                  <button className="q-btn q-btn-secondary q-btn-xs" type="button" disabled={working}
+                    onClick={() => confirm.kind === 'invoice'
+                      ? run(() => voidInvoice(bookingId, active.id), 'Invoice voided.')
+                      : run(() => voidPayment(bookingId, active.id, confirm.id), 'Payment entry voided.')}>
+                    Confirm void
+                  </button>
+                  <button className="q-btn q-btn-ghost q-btn-xs" type="button" disabled={working} onClick={() => open(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
           </div>
-          {panel === 'record' && totals.balance > 0 && (
-            <form className="q-stack q-stack-sm q-invoice-form" onSubmit={onRecord}>
-              <PaymentFields currency={active.currency} maxMinor={totals.balance} today={today} disabled={working} />
-              <div className="q-row q-row-sm">
-                <button className="q-btn q-btn-primary q-btn-sm" type="submit" disabled={working}>
-                  {working ? 'Recording payment' : 'Save payment'}
-                </button>
-                <button className="q-btn q-btn-ghost q-btn-xs" type="button" disabled={working} onClick={() => open(null)}>Cancel</button>
-              </div>
-            </form>
-          )}
-          <section className="q-stack q-stack-xs">
-            <h3 className="q-reading">Payment history</h3>
-            <InvoicePaymentHistory invoice={active} busy={working}
-              onVoid={(id) => { open(null); setConfirm({ kind: 'payment', id }); }} />
-          </section>
-          {active.receivedMinor === 0 && confirm?.kind !== 'invoice' && (
-            <div className="q-row">
-              <button className="q-btn q-btn-ghost q-btn-xs" type="button" disabled={working}
-                onClick={() => { open(null); setConfirm({ kind: 'invoice' }); }}>
-                Void invoice
-              </button>
-            </div>
-          )}
-          {confirm && (
-            <div className="q-stack q-stack-xs q-invoice-form">
-              <p className="q-note">{confirm.kind === 'invoice'
-                ? 'Void this invoice? The recorded invoice stays in the booking history.'
-                : 'Void this entry? The balance will change. This action does not send a refund.'}</p>
-              <div className="q-row q-row-sm">
-                <button className="q-btn q-btn-secondary q-btn-xs" type="button" disabled={working}
-                  onClick={() => confirm.kind === 'invoice'
-                    ? run(() => voidInvoice(bookingId, active.id), 'Invoice voided.')
-                    : run(() => voidPayment(bookingId, active.id, confirm.id), 'Payment entry voided.')}>
-                  Confirm void
-                </button>
-                <button className="q-btn q-btn-ghost q-btn-xs" type="button" disabled={working} onClick={() => open(null)}>Cancel</button>
-              </div>
-            </div>
-          )}
-        </>
+        );
+      })}
+
+      {billing?.confirmed && activeInvoices.length > 0 && panel !== 'additional' && (
+        <div className="q-row">
+          <button className="q-btn q-btn-secondary q-btn-sm" type="button" disabled={working} onClick={() => open('additional')}>
+            Bill additional work
+          </button>
+        </div>
+      )}
+      {billing?.confirmed && activeInvoices.length > 0 && panel === 'additional' && additionalCurrency && (
+        <form className="q-stack q-stack-sm" onSubmit={onIssue} aria-labelledby="additional-billing-heading">
+          <h3 className="q-reading" id="additional-billing-heading">Bill additional work</h3>
+          <p className="q-meta">Work beyond what this booking was originally agreed for, billed on the same booking.</p>
+          <div className="q-invoice-fields">
+            <label className="q-field">
+              <span className="q-label">Description</span>
+              <input
+                className="q-input" type="text" name="description" required maxLength={500}
+                placeholder="e.g. Extra photos delivered after the shoot" disabled={working}
+              />
+            </label>
+            <label className="q-field">
+              <span className="q-label">Amount ({additionalCurrency})</span>
+              <input className="q-input" type="number" name="total" min="0.01" step="0.01" required disabled={working} />
+            </label>
+            <label className="q-field">
+              <span className="q-label">Deposit amount (optional)</span>
+              <input className="q-input" type="number" name="deposit" min="0.01" step="0.01" disabled={working} />
+            </label>
+            <input type="hidden" name="currency" value={additionalCurrency} />
+          </div>
+          <div className="q-row q-row-sm">
+            <button className="q-btn q-btn-primary q-btn-sm" type="submit" disabled={working}>
+              {working ? 'Issuing invoice' : 'Issue invoice'}
+            </button>
+            <button className="q-btn q-btn-ghost q-btn-xs" type="button" disabled={working} onClick={() => open(null)}>Cancel</button>
+          </div>
+        </form>
       )}
 
       {archived.length > 0 && (

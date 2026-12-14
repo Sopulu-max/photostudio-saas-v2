@@ -7,7 +7,7 @@ import {
 } from '@/weave/store/actions';
 import { Reveal } from '@/components/Reveal';
 import { setProductClassification } from '@/weave/domains/actions';
-import { sayDomainNames, type BusinessDomain } from '@/weave/domains/shape';
+import { sayDomainNames, type ServiceDomain } from '@/weave/domains/shape';
 import { categoryLabel, type Deliverable } from '@/weave/deliverables/shape';
 import { money, saySize, type PriceList } from '@/weave/store/shape';
 
@@ -20,7 +20,7 @@ import { money, saySize, type PriceList } from '@/weave/store/shape';
 export function PriceLists({ lists, catalogue, domainsList, productDomainIds }: {
   lists: PriceList[];
   catalogue: Deliverable[];
-  domainsList: BusinessDomain[];
+  domainsList: ServiceDomain[];
   productDomainIds: Record<string, string[]>;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
@@ -105,7 +105,7 @@ export function PriceLists({ lists, catalogue, domainsList, productDomainIds }: 
                             });
                           }}
                         >
-                          <span className="q-row q-row-sm" role="group" aria-label={`Business domains for ${p.name}`}>
+                          <span className="q-row q-row-sm" role="group" aria-label={`Service domains for ${p.name}`}>
                             {domainsList.map((domain) => (
                               <label key={domain.id} className="q-meta">
                                 <input

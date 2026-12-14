@@ -7,11 +7,11 @@ import {
   setServiceCategoryStatus, updateDomain,
 } from '@/weave/domains/actions';
 import type {
-  BusinessCapability, BusinessDomain, DomainReadings, ServiceCategory,
+  BusinessCapability, ServiceDomain, DomainReadings, ServiceCategory,
 } from '@/weave/domains/shape';
 
 export function DomainsManager({ domainsList, categories, capabilitiesList, readings, suggestions, canManage }: {
-  domainsList: BusinessDomain[];
+  domainsList: ServiceDomain[];
   categories: ServiceCategory[];
   capabilitiesList: BusinessCapability[];
   readings: DomainReadings;
@@ -72,9 +72,9 @@ export function DomainsManager({ domainsList, categories, capabilitiesList, read
 
   return (
     <div className="q-stack q-stack-md">
-      <dl className="q-dash-readings" aria-label="Business domains">
+      <dl className="q-dash-readings" aria-label="Service domains">
         <div className="q-dash-reading">
-          <dt>Active domains</dt>
+          <dt>Active service domains</dt>
           <dd>{readings.activeDomains}</dd>
           <small>Of {readings.totalDomains} configured</small>
         </div>
@@ -97,7 +97,7 @@ export function DomainsManager({ domainsList, categories, capabilitiesList, read
 
       {canManage && suggestions.length > 0 && (
         <section className="q-card q-stack q-stack-sm" aria-labelledby="domain-suggestions-heading">
-          <h2 id="domain-suggestions-heading" className="q-reading">Suggested domains</h2>
+          <h2 id="domain-suggestions-heading" className="q-reading">Suggested service domains</h2>
           <p className="q-meta">One click adds a domain. A custom domain needs no suggestion.</p>
           <div className="q-row q-row-sm">
             {suggestions.map((name) => (
@@ -116,9 +116,9 @@ export function DomainsManager({ domainsList, categories, capabilitiesList, read
       )}
 
       <section className="q-card q-stack q-stack-sm" aria-labelledby="domains-list-heading">
-        <h2 id="domains-list-heading" className="q-reading">Domains</h2>
+        <h2 id="domains-list-heading" className="q-reading">Service domains</h2>
         <p className="q-meta">
-          Domains classify packages and products. Activation changes no permission and switches on no module.
+          Service domains classify packages and products. Activation changes no permission and switches on no module.
         </p>
         {domainsList.length === 0 ? (
           <p className="q-dashboard-empty">No domains yet</p>

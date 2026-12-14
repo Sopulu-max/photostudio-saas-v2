@@ -151,11 +151,19 @@ it('scopes invoices, serializes payments, and preserves corrected entries', asyn
   expect((await db.rpc('issue_booking_invoice', { ...draft, p_booking_id: pendingId })).error?.code).toBe('P0001');
   expect((await db.rpc('issue_booking_invoice', { ...draft, p_studio_id: otherStudioId })).error?.code).toBe('P0001');
   await db.rpc('issue_booking_invoice', draft).throwOnError();
-  expect((await db.rpc('issue_booking_invoice', draft)).error?.code).toBe('P0001');
+  /* A second invoice on the same booking is additional billing, not a refusal. */
+  await db.rpc('issue_booking_invoice', draft).throwOnError();
+  const { data: additional } = await db.from('booking_invoices').select('id, number, package_lines')
+    .eq('studio_id', studioId).eq('booking_id', bookingId)
+    .order('number', { ascending: false }).limit(1).single().throwOnError();
+  expect(additional).toMatchObject({ number: 2, package_lines: [] });
+  await db.rpc('void_booking_invoice', {
+    p_studio_id: studioId, p_booking_id: bookingId, p_actor_id: person.id, p_invoice_id: additional.id,
+  }).throwOnError();
 
   const { data: invoice } = await db.from('booking_invoices')
     .select('id, number, share_token, client_id, client_name, description, invoice_received_minor, payments:booking_payments(id)')
-    .eq('studio_id', studioId).eq('booking_id', bookingId).single().throwOnError();
+    .eq('studio_id', studioId).eq('booking_id', bookingId).is('voided_at', null).single().throwOnError();
   expect(invoice).toMatchObject({
     number: 1, client_id: person.id, client_name: 'Test client', description: 'Client portrait session',
     invoice_received_minor: 0, payments: [],
@@ -168,7 +176,10 @@ it('scopes invoices, serializes payments, and preserves corrected entries', asyn
     .eq('studio_id', studioId).eq('client_id', person.id).throwOnError();
   const { data: reassignedInvoices } = await db.from('booking_invoices').select('id')
     .eq('studio_id', studioId).eq('client_id', secondClient.id).throwOnError();
-  expect(originalInvoices).toEqual([{ id: invoice.id }]);
+  /* Both invoices were billed to the original client; the voided
+   * additional one stays in their history, unreassigned like all voids. */
+  expect(originalInvoices).toHaveLength(2);
+  expect(originalInvoices).toEqual(expect.arrayContaining([{ id: invoice.id }, { id: additional.id }]));
   expect(reassignedInvoices).toEqual([]);
   const invoiceScope = { ...scope, p_invoice_id: invoice.id };
   const deposit = {
@@ -208,7 +219,8 @@ it('scopes invoices, serializes payments, and preserves corrected entries', asyn
   await db.rpc('issue_booking_invoice', { ...draft, p_total_minor: 120_000 }).throwOnError();
   const { data: replacement } = await db.from('booking_invoices').select('number, share_token, client_id')
     .eq('studio_id', studioId).eq('booking_id', bookingId).is('voided_at', null).single().throwOnError();
-  expect(replacement.number).toBe(2);
+  /* Number 2 was the voided additional invoice above; numbers never recycle. */
+  expect(replacement.number).toBe(3);
   expect(replacement.client_id).toBe(secondClient.id);
   expect(replacement.share_token).not.toBe(invoice.share_token);
 });

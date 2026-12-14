@@ -3,7 +3,7 @@ import {
   groupOccasions, occasionKey, sayTurn, type BookingListEntry,
 } from '@/weave/bookings/shape';
 import {
-  applyRegisterFilters, boardColumns, facetCounts, filterBookings, groupAgenda,
+  applyRegisterFilters, boardColumns, domainFacets, facetCounts, filterBookings, groupAgenda,
   hasActiveFilters, matchesSearch, occasionFacets, occasionText, orderBookings,
   scheduleOf, turnMarker, upcomingOccasions,
   type RegisterFilters,
@@ -21,11 +21,14 @@ const today = '2026-12-12';
 const booking = (over: Partial<BookingListEntry> = {}): BookingListEntry => ({
   id: 'x', wants: null, clientName: 'Adaeze Okafor', turn: 'scheduled', stage: 'booked',
   occasion: 'Wedding', occasionOn: null, on: '2026-12-13', at: '10:00:00',
-  avatarUrl: null, createdAt: '2026-12-01T00:00:00Z', ...over,
+  avatarUrl: null, createdAt: '2026-12-01T00:00:00Z',
+  domainIds: [], domainNames: [], serviceCategoryId: null, serviceCategoryName: null,
+  deliveryDate: null,
+  ...over,
 });
 
 const filters = (over: Partial<RegisterFilters> = {}): RegisterFilters => ({
-  schedule: 'all', stages: [], turn: 'all', occasions: [], query: '', sort: 'soonest', ...over,
+  schedule: 'all', stages: [], turn: 'all', occasions: [], domains: [], query: '', sort: 'soonest', ...over,
 });
 
 describe('sayTurn', () => {
@@ -308,5 +311,44 @@ describe('applyRegisterFilters', () => {
     ];
     const got = applyRegisterFilters(rows, filters({ stages: ['editing'] }), today);
     expect(got.map((r) => r.id)).toEqual(['c', 'a']);
+  });
+});
+
+describe('service domains', () => {
+  const photo = { domainIds: ['photo'], domainNames: ['Photography'] };
+  const both = {
+    domainIds: ['photo', 'film'], domainNames: ['Photography', 'Videography'],
+    serviceCategoryId: 'weddings', serviceCategoryName: 'Weddings',
+  };
+  const plain = booking({ id: 'plain' });
+  const rows = [
+    booking({ id: 'p', ...photo }),
+    booking({ id: 'b', ...both }),
+    plain,
+  ];
+
+  it('filters to one domain or both, and leaves unclassified bookings to the empty filter', () => {
+    expect(filterBookings(rows, filters({ domains: ['film'] }), today).map((r) => r.id)).toEqual(['b']);
+    expect(filterBookings(rows, filters({ domains: ['photo'] }), today).map((r) => r.id)).toEqual(['p', 'b']);
+    expect(filterBookings(rows, filters(), today)).toHaveLength(3);
+    expect(hasActiveFilters(filters({ domains: ['photo'] }))).toBe(true);
+  });
+
+  it('counts beside the domain facet with every other filter applied', () => {
+    const counts = facetCounts(rows, filters({ stages: ['booked'] }), today);
+    expect(counts.domains).toEqual({ photo: 2, film: 1 });
+  });
+
+  it('names chips from the bookings, most-booked first', () => {
+    expect(domainFacets(rows, filters(), today)).toEqual([
+      { key: 'photo', label: 'Photography', count: 2 },
+      { key: 'film', label: 'Videography', count: 1 },
+    ]);
+  });
+
+  it('finds a booking by its domain and category words', () => {
+    expect(matchesSearch(rows[1], 'videography')).toBe(true);
+    expect(matchesSearch(rows[1], 'weddings')).toBe(true);
+    expect(matchesSearch(rows[2], 'videography')).toBe(false);
   });
 });

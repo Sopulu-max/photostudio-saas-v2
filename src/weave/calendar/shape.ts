@@ -24,7 +24,8 @@ export type Kind =
   | 'submission'  // a collaborator's hand-in due
   | 'closes'      // a gallery link closing
   | 'code'        // a discount expiring
-  | 'follow-up';  // a message owed
+  | 'follow-up'   // a message owed
+  | 'delivery';   // the day a booking's work is promised to its client
 
 export type Entry = {
   kind: Kind;
@@ -68,6 +69,7 @@ export function sayKind(kind: Kind): string {
     case 'closes': return 'Gallery closes';
     case 'code': return 'Code expires';
     case 'follow-up': return 'Follow-up due';
+    case 'delivery': return 'Delivery due';
   }
 }
 

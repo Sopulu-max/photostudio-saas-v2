@@ -1,5 +1,5 @@
 /**
- * Business domains: what an organisation does, in its own words.
+ * Service domains: what an organisation does, in its own words.
  *
  * A domain is a broad area of activity — Photography, Videography, Printing,
  * or a name no other business would use. Domains live in
@@ -25,7 +25,7 @@
 
 export type DomainStatus = 'active' | 'inactive';
 
-export type BusinessDomain = {
+export type ServiceDomain = {
   id: string;
   name: string;
   description: string | null;

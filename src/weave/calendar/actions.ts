@@ -22,6 +22,7 @@ import type { Entry } from './shape';
  *
  *   the shoot          bookings.scheduled_for
  *   the occasion       bookings.occasion_on, when it is not the shoot day
+ *   a delivery due     bookings.delivery_date, when the studio has promised one
  *   a day asked for    bookings.asked_for on a request nobody has answered
  *   selects due        gallery_collections.due_on
  *   a submission due   gallery_hub_requests.due_on
@@ -43,11 +44,12 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
          booking line on a calendar that does not say its status sends the
          studio to the booking to learn the one thing it came to check. */
       db.from('bookings')
-        .select('id, occasion, occasion_on, scheduled_for, at, stage, '
+        .select('id, occasion, occasion_on, scheduled_for, at, stage, delivery_date, '
           + 'client:people(name), crew:crew(person:people(name))')
         .eq('studio_id', studio)
         .or(`and(scheduled_for.gte.${from},scheduled_for.lte.${to}),`
-          + `and(occasion_on.gte.${from},occasion_on.lte.${to})`),
+          + `and(occasion_on.gte.${from},occasion_on.lte.${to}),`
+          + `and(delivery_date.gte.${from},delivery_date.lte.${to})`),
 
       /* A day somebody has asked the studio to hold, and nobody has answered. */
       db.from('bookings')
@@ -96,7 +98,7 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
   for (const row of (shoots.data ?? []) as unknown as {
     id: string; occasion: string | null;
     occasion_on: string | null; scheduled_for: string | null; at: string | null;
-    stage: BookingStage;
+    stage: BookingStage; delivery_date: string | null;
     client: { name: string } | null;
     crew: { person: { name: string } | null }[];
   }[]) {
@@ -131,6 +133,22 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
         on: row.occasion_on,
         at: null,
         what: row.occasion ?? 'The occasion',
+        occasion: row.occasion,
+        who: who_,
+        status: row.stage,
+        crew: [],
+        href: `/bookings/${row.id}`,
+      });
+    }
+
+    /* The promised handover, on its own day. Not crew work — nobody is
+     * booked to be there — so no crew rides along. */
+    if (row.delivery_date && row.delivery_date >= from && row.delivery_date <= to) {
+      entries.push({
+        kind: 'delivery',
+        on: row.delivery_date,
+        at: null,
+        what: row.occasion ?? 'Booking',
         occasion: row.occasion,
         who: who_,
         status: row.stage,

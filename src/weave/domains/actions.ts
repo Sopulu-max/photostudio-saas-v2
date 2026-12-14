@@ -5,11 +5,11 @@ import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
 import { canManagePeople, type SystemRole } from '@/weave/team/shape';
 import type {
-  BusinessCapability, BusinessDomain, DomainReadings, DomainStatus, ServiceCategory,
+  BusinessCapability, ServiceDomain, DomainReadings, DomainStatus, ServiceCategory,
 } from './shape';
 
 /**
- * Business domains, service categories and capabilities: reads are open to
+ * Service domains, service categories and capabilities: reads are open to
  * any operator, changes are owner/administrator work in Business
  * Configuration — enforced here, on the server, the same guard the rest of
  * Organisation Settings uses.
@@ -46,12 +46,12 @@ type DomainRow = {
   id: string; name: string; description: string | null; status: DomainStatus;
 };
 
-export async function domains(): Promise<BusinessDomain[]> {
+export async function domains(): Promise<ServiceDomain[]> {
   const who = await whoIsAsking();
   if (!who) return [];
 
   const [domainRows, categoryRows, packageRows, productRows] = await Promise.all([
-    db.from('business_domains')
+    db.from('service_domains')
       .select('id, name, description, status')
       .eq('studio_id', who.studioId)
       .order('created_at', { ascending: true }),
@@ -64,7 +64,7 @@ export async function domains(): Promise<BusinessDomain[]> {
   ]);
 
   if (domainRows.error) {
-    console.error('Failed to read business domains:', domainRows.error);
+    console.error('Failed to read service domains:', domainRows.error);
     return [];
   }
 
@@ -97,7 +97,7 @@ export async function domainReadings(): Promise<DomainReadings> {
   if (!who) return empty;
 
   const [domainRows, categoryRows, packageRows, packageCount, capabilityCount] = await Promise.all([
-    db.from('business_domains').select('id, status').eq('studio_id', who.studioId),
+    db.from('service_domains').select('id, status').eq('studio_id', who.studioId),
     db.from('service_categories').select('domain_id, status').eq('studio_id', who.studioId),
     db.from('package_domains').select('package_id').eq('studio_id', who.studioId),
     db.from('packages').select('id', { count: 'exact', head: true }).eq('studio_id', who.studioId),
@@ -132,7 +132,7 @@ export async function createDomain(input: {
   const name = input.name.trim();
   if (!name) throw new Error('A domain needs a name.');
 
-  const { data, error } = await db.from('business_domains').insert({
+  const { data, error } = await db.from('service_domains').insert({
     studio_id: who.studioId,
     name,
     description: clean(input.description),
@@ -143,7 +143,7 @@ export async function createDomain(input: {
     throw new Error('Could not create that domain.');
   }
 
-  await recordEvent(who.studioId, who.personId, 'business_domain', data.id, 'created', { name });
+  await recordEvent(who.studioId, who.personId, 'service_domain', data.id, 'created', { name });
   revalidatePath('/settings/configuration/domains');
   revalidatePath('/settings/configuration/categories');
   revalidatePath('/settings/configuration/capabilities');
@@ -160,7 +160,7 @@ export async function updateDomain(input: {
   const name = input.name.trim();
   if (!name) throw new Error('A domain needs a name.');
 
-  const { error } = await db.from('business_domains').update({
+  const { error } = await db.from('service_domains').update({
     name,
     description: clean(input.description),
     updated_at: new Date().toISOString(),
@@ -171,7 +171,7 @@ export async function updateDomain(input: {
     throw new Error('Could not save that domain.');
   }
 
-  await recordEvent(who.studioId, who.personId, 'business_domain', input.id, 'amended', { name });
+  await recordEvent(who.studioId, who.personId, 'service_domain', input.id, 'amended', { name });
   revalidatePath('/settings/configuration/domains');
   revalidatePath('/settings/configuration/categories');
   revalidatePath('/settings/configuration/capabilities');
@@ -184,13 +184,13 @@ export async function setDomainStatus(input: {
   if (!who) throw new Error('Sign in first');
   requireDomainManager(who.systemRole);
 
-  const { error } = await db.from('business_domains').update({
+  const { error } = await db.from('service_domains').update({
     status: input.status, updated_at: new Date().toISOString(),
   }).eq('id', input.id).eq('studio_id', who.studioId);
   if (error) throw new Error('Could not do that.');
 
   await recordEvent(
-    who.studioId, who.personId, 'business_domain', input.id,
+    who.studioId, who.personId, 'service_domain', input.id,
     input.status === 'inactive' ? 'deactivated' : 'activated', {},
   );
   revalidatePath('/settings/configuration/domains');
@@ -211,7 +211,7 @@ export async function serviceCategories(): Promise<ServiceCategory[]> {
       .select('id, domain_id, name, status')
       .eq('studio_id', who.studioId)
       .order('created_at', { ascending: true }),
-    db.from('business_domains')
+    db.from('service_domains')
       .select('id, name').eq('studio_id', who.studioId),
   ]);
   if (categoryRows.error) {
@@ -232,7 +232,7 @@ export async function serviceCategories(): Promise<ServiceCategory[]> {
 }
 
 async function domainBelongsToStudio(studioId: string, domainId: string): Promise<boolean> {
-  const { data } = await db.from('business_domains')
+  const { data } = await db.from('service_domains')
     .select('id').eq('id', domainId).eq('studio_id', studioId).maybeSingle();
   return Boolean(data);
 }
@@ -343,7 +343,7 @@ export async function capabilities(): Promise<BusinessCapability[]> {
       .select('id, name, domain_id, status')
       .eq('studio_id', who.studioId)
       .order('created_at', { ascending: true }),
-    db.from('business_domains')
+    db.from('service_domains')
       .select('id, name').eq('studio_id', who.studioId),
   ]);
   if (capabilityRows.error) {
@@ -449,7 +449,7 @@ export async function setCapabilityStatus(input: {
 /* ---- Classification of packages and products ------------------------------------ */
 
 async function studioDomainRows(studioId: string): Promise<{ id: string; name: string; status: DomainStatus }[]> {
-  const { data } = await db.from('business_domains')
+  const { data } = await db.from('service_domains')
     .select('id, name, status').eq('studio_id', studioId);
   return (data ?? []) as unknown as { id: string; name: string; status: DomainStatus }[];
 }
@@ -538,6 +538,59 @@ export async function setProductClassification(input: {
   await recordEvent(who.studioId, who.personId, 'product', input.productId, 'classified', { domainIds });
   revalidatePath('/store');
   revalidatePath('/settings/configuration/domains');
+}
+
+/**
+ * Classify a booking: which of this organisation's domains it is for — one,
+ * both, or none yet — and at most one service category. The same rule as
+ * packages and products: a chosen category pulls its domain in. Correcting
+ * a booking's classification later is ordinary booking work, so this guard
+ * is signed-in, not the settings guard the domain rows themselves require.
+ */
+export async function setBookingClassification(input: {
+  bookingId: string;
+  domainIds: string[];
+  serviceCategoryId?: string | null;
+}): Promise<void> {
+  const who = await whoIsAsking();
+  if (!who) throw new Error('Sign in first');
+
+  const { data: booking } = await db.from('bookings')
+    .select('id').eq('id', input.bookingId).eq('studio_id', who.studioId).maybeSingle();
+  if (!booking) throw new Error('That booking is not in this organisation.');
+
+  const domainIds = checkedDomainIds(await studioDomainRows(who.studioId), input.domainIds);
+
+  const serviceCategoryId = clean(input.serviceCategoryId);
+  if (serviceCategoryId) {
+    const { data: category } = await db.from('service_categories')
+      .select('id, domain_id').eq('id', serviceCategoryId).eq('studio_id', who.studioId).maybeSingle();
+    if (!category) throw new Error('Select a service category in this organisation.');
+    if (!domainIds.includes(category.domain_id)) domainIds.push(category.domain_id);
+  }
+
+  const { error: clearError } = await db.from('booking_domains')
+    .delete().eq('booking_id', input.bookingId).eq('studio_id', who.studioId);
+  if (clearError) throw new Error('Could not save that classification.');
+
+  if (domainIds.length > 0) {
+    const { error } = await db.from('booking_domains').insert(domainIds.map((domainId) => ({
+      studio_id: who.studioId, booking_id: input.bookingId, domain_id: domainId,
+    })));
+    if (error) throw new Error('Could not save that classification.');
+  }
+
+  const { error: bookingError } = await db.from('bookings')
+    .update({ service_category_id: serviceCategoryId, updated_at: new Date().toISOString() })
+    .eq('id', input.bookingId).eq('studio_id', who.studioId);
+  if (bookingError) throw new Error('Could not save that classification.');
+
+  await recordEvent(who.studioId, who.personId, 'booking', input.bookingId, 'classified', {
+    domainIds, serviceCategoryId,
+  });
+  revalidatePath('/bookings');
+  revalidatePath(`/bookings/${input.bookingId}`);
+  revalidatePath('/dashboard');
 }
 
 /* ---- Reads for host pages -------------------------------------------------------- */

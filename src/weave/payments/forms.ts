@@ -20,10 +20,13 @@ export function invoiceFrom(form: FormData) {
     throw new Error('The deposit must be greater than zero and no more than the invoice total.');
   }
   if (instructions.length > 2000) throw new Error('Payment instructions must be 2,000 characters or fewer.');
+  const description = field(form, 'description').trim();
+  if (description.length > 500) throw new Error('Description must be 500 characters or fewer.');
 
   return {
     currency, total_minor: total, deposit_minor: deposit,
     instructions: instructions.trim() ? instructions : null,
+    description: description || null,
   };
 }
 
