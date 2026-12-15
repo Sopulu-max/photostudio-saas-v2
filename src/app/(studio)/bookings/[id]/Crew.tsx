@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { BookingCrewPicker } from '@/components/BookingCrewPicker';
+import { PositionTag, positionTintMap, tintForPosition } from '@/components/PositionTag';
 import {
   putOnBooking, takeOffBooking, type Mate, type OnIt,
 } from '@/weave/crew/actions';
@@ -27,6 +28,7 @@ export function Crew({ bookingId, onIt, team: roster }: {
   team: Mate[];
 }) {
   const [crew, setCrew] = useState(onIt);
+  const tints = positionTintMap([...roster, ...crew]);
   const [problem, setProblem] = useState<string | null>(null);
   const [working, start] = useTransition();
 
@@ -69,7 +71,9 @@ export function Crew({ bookingId, onIt, team: roster }: {
               <span className="q-stack q-stack-xs">
                 {/* The studio's own spelling, of the name and of the position. */}
                 <strong className="q-strong">{mate.name}</strong>
-                <span className="q-meta">{mate.position ?? 'No position given'}</span>
+                {mate.position
+                  ? <PositionTag position={mate.position} tint={tintForPosition(tints, mate.position)} />
+                  : <span className="q-meta">No position given</span>}
               </span>
               <button
                 type="button" className="q-btn q-btn-ghost q-btn-xs"

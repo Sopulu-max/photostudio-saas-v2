@@ -3291,6 +3291,29 @@ select.q-input:disabled { cursor: default; }
 }
 .q-picker-option:hover, .q-picker-option[aria-selected='true'] { background: var(--hover); }
 .q-picker-option[aria-selected='true'] { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.q-crew-picker-trigger { width: 100%; justify-content: flex-start; text-align: left; cursor: pointer; font: inherit; color: var(--ink); }
+.q-crew-picker-trigger:focus-visible { border-color: var(--ink); outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+.q-crew-picker-trigger:disabled { opacity: 0.45; cursor: default; }
+.q-crew-picker-value { flex: 1; overflow-wrap: anywhere; }
+.q-crew-picker-value-placeholder { color: var(--ink-faint); }
+.q-crew-picker-option { width: 100%; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; }
+.q-crew-picker-option:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
+/* A position on a crew line: the studio's title as a coloured tag, tinted by
+ * first appearance in the roster (see PositionTag) from the status palette's
+ * own pairs, rotated like the calendar's occasion tags. */
+.q-position-tag {
+  flex: none; align-self: flex-start; padding: 0 6px; border-radius: var(--pill);
+  font-size: 0.68rem; font-weight: 600; line-height: 1.5;
+  background: var(--paper-2); color: var(--ink-dim); overflow-wrap: anywhere;
+}
+.q-position-tag[data-tint='0'] { background: var(--status-selected-bg); color: var(--status-selected-fg); }
+.q-position-tag[data-tint='1'] { background: var(--status-editing-bg); color: var(--status-editing-fg); }
+.q-position-tag[data-tint='2'] { background: var(--status-completed-bg); color: var(--status-completed-fg); }
+.q-position-tag[data-tint='3'] { background: var(--invoice-deposit-bg); color: var(--invoice-deposit-fg); }
+.q-position-tag[data-tint='4'] { background: var(--invoice-balance-bg); color: var(--invoice-balance-fg); }
+.q-position-tag[data-tint='5'] { background: var(--status-enquiry-bg); color: var(--status-enquiry-fg); }
+.q-position-tag[data-tint='6'] { background: var(--invoice-unpaid-bg); color: var(--invoice-unpaid-fg); }
+.q-position-tag[data-tint='7'] { background: var(--status-booked-bg); color: var(--status-booked-fg); }
 .q-client-match-name { font-weight: 500; }
 .q-client-match-contact { grid-column: 1 / -1; }
 .q-client-match-contact, .q-client-search-status { font-size: 0.8rem; color: var(--ink-dim); }

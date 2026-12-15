@@ -2,6 +2,7 @@
 
 import type { TransitionStartFunction } from 'react';
 import { BookingCrewPicker } from '@/components/BookingCrewPicker';
+import { PositionTag, positionTintMap, tintForPosition } from '@/components/PositionTag';
 import type { Mate } from '@/weave/crew/actions';
 
 /** Crew selected for the booking draft. */
@@ -12,6 +13,7 @@ export function PickCrew({ team, staffing, onChange, disabled, start }: {
   disabled: boolean;
   start: TransitionStartFunction;
 }) {
+  const tints = positionTintMap([...team, ...staffing]);
   return (
     <div className="q-stack q-stack-sm">
       {staffing.length > 0 && (
@@ -20,7 +22,9 @@ export function PickCrew({ team, staffing, onChange, disabled, start }: {
             <div className="q-onit" key={mate.personId}>
               <span className="q-stack q-stack-xs">
                 <strong className="q-strong">{mate.name}</strong>
-                <span className="q-meta">{mate.position ?? 'No position given'}</span>
+                {mate.position
+                  ? <PositionTag position={mate.position} tint={tintForPosition(tints, mate.position)} />
+                  : <span className="q-meta">No position given</span>}
               </span>
               <button
                 type="button" className="q-btn q-btn-ghost q-btn-xs" disabled={disabled}
