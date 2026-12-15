@@ -2,14 +2,14 @@ import { redirect } from 'next/navigation';
 import { whoIsAsking } from '@/weave/studio';
 import { departments, team } from '@/weave/team/actions';
 import {
-  attendanceForDate, attendanceHistory, monthlySummaries, workSchedules,
+  attendanceForDate, attendanceHistory, monthlySummaries,
 } from '@/weave/team/attendance';
 import {
-  canManagePeople, canRecordAttendance, employmentStatusOf, sayDayStanding,
+  canRecordAttendance, employmentStatusOf, sayDayStanding,
   type AttendanceStatus,
 } from '@/weave/team/shape';
 import { DashboardSection } from '../../dashboard/DashboardSection';
-import { AttendanceRegister, ManualRecordForm, ScheduleManager } from './AttendanceControls';
+import { AttendanceRegister, ManualRecordForm } from './AttendanceControls';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,7 +57,7 @@ export default async function AttendancePage({
     : null);
   const historyPerson = typeof params.emp === 'string' && params.emp ? params.emp : null;
 
-  const [todayRows, rows, summaries, history, depts, schedules, members] = await Promise.all([
+  const [todayRows, rows, summaries, history, depts, members] = await Promise.all([
     attendanceForDate(today),
     attendanceForDate(date, { departmentId }),
     monthlySummaries(month),
@@ -69,11 +69,9 @@ export default async function AttendancePage({
       status: historyStatus,
     }),
     departments(),
-    workSchedules(),
     team(),
   ]);
 
-  const canManage = canManagePeople(who.systemRole as never);
   const canCorrect = canRecordAttendance(who.systemRole as never);
   const employees = members
     .filter((m) => employmentStatusOf(m) !== 'inactive')
@@ -83,12 +81,16 @@ export default async function AttendancePage({
   const absent = todayRows.filter((r) => r.status === 'absent').length;
   const late = todayRows.filter((r) => r.status === 'late').length;
   const notIn = todayRows.filter((r) => r.status === 'not-checked-in').length;
+  const offToday = todayRows.filter((r) => r.status === 'off').length;
+  const noSchedule = todayRows.filter((r) => r.status === 'no-schedule').length;
 
   const readings = [
     { label: 'Present today', value: String(present), detail: 'Checked in' },
     { label: 'Absent today', value: String(absent), detail: 'Expected, no record', warn: absent > 0 },
     { label: 'Late today', value: String(late), detail: 'After start plus grace' },
     { label: 'Not checked in', value: String(notIn), detail: 'Expected later' },
+    { label: 'Off today', value: String(offToday), detail: 'Scheduled day off' },
+    { label: 'No schedule', value: String(noSchedule), detail: 'No week recorded', warn: noSchedule > 0 },
   ];
 
   return (
@@ -181,6 +183,7 @@ export default async function AttendancePage({
                   <tr>
                     <th scope="col">Employee</th>
                     <th scope="col">Department</th>
+                    <th scope="col">Schedule</th>
                     <th scope="col">Present</th>
                     <th scope="col">Late</th>
                     <th scope="col">Absent</th>
@@ -194,6 +197,7 @@ export default async function AttendancePage({
                     <tr key={row.personId}>
                       <td><strong>{row.name}</strong></td>
                       <td>{row.departmentName ?? 'Unassigned'}</td>
+                      <td>{row.schedulePattern ?? <span className="q-profile-absent">No schedule</span>}</td>
                       <td>{row.summary.present}</td>
                       <td>{row.summary.late}</td>
                       <td>{row.summary.absent}</td>
@@ -301,19 +305,6 @@ export default async function AttendancePage({
               </table>
             </div>
           )}
-        </DashboardSection>
-
-        <DashboardSection
-          span={12}
-          model={{
-            id: 'attendance-schedules-heading',
-            eyebrow: 'Work schedules',
-            heading: 'Work schedules',
-            reading: `${schedules.filter((s) => s.status === 'active').length} active`,
-            readings: [],
-          }}
-        >
-          <ScheduleManager schedules={schedules} canManage={canManage} />
         </DashboardSection>
       </div>
     </div>

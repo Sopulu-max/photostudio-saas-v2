@@ -6,11 +6,10 @@ import { useMemo, useState, useTransition } from 'react';
 import { Search } from 'lucide-react';
 import {
   correctAttendance, recordCheckIn, recordCheckOut, recordManual,
-  setWorkScheduleStatus, createWorkSchedule, updateWorkSchedule,
   type AttendanceRow,
 } from '@/weave/team/attendance';
 import {
-  sayDayStanding, type AttendanceStatus, type WorkSchedule,
+  sayDayStanding, type AttendanceStatus,
 } from '@/weave/team/shape';
 
 const clock = new Intl.DateTimeFormat('en-GB', {
@@ -110,7 +109,7 @@ export function AttendanceRegister({ rows, date, today, canCorrect }: {
                 <td>
                   <span
                     className={
-                      row.status === 'late' || row.status === 'absent' || row.status === 'suspended'
+                      row.status === 'late' || row.status === 'absent' || row.status === 'suspended' || row.status === 'no-schedule'
                         ? 'q-dash-status q-dash-status-warn'
                         : 'q-dash-status'
                     }
@@ -292,176 +291,5 @@ export function ManualRecordForm({ employees, defaultDate }: {
         </button>
       </div>
     </form>
-  );
-}
-
-const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-export function ScheduleManager({ schedules, canManage }: {
-  schedules: WorkSchedule[];
-  canManage: boolean;
-}) {
-  const router = useRouter();
-  const [problem, setProblem] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string>('');
-  const [working, start] = useTransition();
-
-  const selected = schedules.find((s) => s.id === selectedId) ?? null;
-
-  function run(fn: () => Promise<unknown>) {
-    setProblem(null);
-    start(async () => {
-      try {
-        await fn();
-        router.refresh();
-      } catch (err) {
-        setProblem(err instanceof Error ? err.message : 'That did not work');
-      }
-    });
-  }
-
-  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const input = {
-      name: String(form.get('name') ?? ''),
-      days: form.getAll('days').map(Number),
-      startTime: String(form.get('startTime') ?? ''),
-      endTime: String(form.get('endTime') ?? ''),
-      graceMinutes: Number(form.get('graceMinutes') ?? 15),
-    };
-    if (selected) {
-      run(async () => {
-        await updateWorkSchedule({ id: selected.id, ...input });
-        setSelectedId('');
-      });
-    } else {
-      run(async () => {
-        await createWorkSchedule(input);
-      });
-    }
-  }
-
-  return (
-    <div className="q-stack q-stack-sm">
-      {schedules.length === 0 ? (
-        <p className="q-dashboard-empty">No work schedules</p>
-      ) : (
-        <div className="q-dash-table-wrap">
-          <table className="q-dash-table">
-            <thead>
-              <tr>
-                <th scope="col">Schedule</th>
-                <th scope="col">Working days</th>
-                <th scope="col">Hours</th>
-                <th scope="col">Grace</th>
-                <th scope="col">Status</th>
-                {canManage && <th scope="col"><span className="q-sr">Change</span></th>}
-              </tr>
-            </thead>
-            <tbody>
-              {schedules.map((s) => (
-                <tr key={s.id}>
-                  <td><strong>{s.name}</strong></td>
-                  <td>{s.days.map((d) => DAY_LABELS[d - 1]).join(', ')}</td>
-                  <td>{s.startTime} – {s.endTime}</td>
-                  <td>{s.graceMinutes} min</td>
-                  <td>{s.status === 'active' ? 'Active' : 'Inactive'}</td>
-                  {canManage && (
-                    <td>
-                      <span className="q-row q-row-sm">
-                        <button
-                          type="button" className="q-btn q-btn-ghost q-btn-xs" disabled={working}
-                          onClick={() => setSelectedId(selectedId === s.id ? '' : s.id)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button" className="q-btn q-btn-ghost q-btn-xs" disabled={working}
-                          onClick={() => run(() => setWorkScheduleStatus({
-                            id: s.id, status: s.status === 'active' ? 'inactive' : 'active',
-                          }))}
-                        >
-                          {s.status === 'active' ? 'Deactivate' : 'Activate'}
-                        </button>
-                      </span>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {canManage && (
-        <form
-          key={selected?.id ?? 'new'}
-          className="q-stack q-stack-sm"
-          onSubmit={onSubmit}
-          aria-label={selected ? 'Edit work schedule' : 'Create work schedule'}
-        >
-          <h3 className="q-reading">{selected ? `Edit · ${selected.name}` : 'New work schedule'}</h3>
-          <div className="q-people-form-grid">
-            <div className="q-field">
-              <label className="q-label" htmlFor="sched-name">Schedule name</label>
-              <input
-                className="q-input" id="sched-name" name="name" required disabled={working}
-                defaultValue={selected?.name ?? ''}
-              />
-            </div>
-            <div className="q-field">
-              <label className="q-label" htmlFor="sched-grace">Grace period (minutes)</label>
-              <input
-                className="q-input" id="sched-grace" name="graceMinutes" type="number" min={0}
-                disabled={working} defaultValue={selected?.graceMinutes ?? 15}
-              />
-            </div>
-            <div className="q-field">
-              <label className="q-label" htmlFor="sched-start">Start time</label>
-              <input
-                className="q-input" id="sched-start" name="startTime" type="time" required
-                disabled={working} defaultValue={selected?.startTime ?? '08:00'}
-              />
-            </div>
-            <div className="q-field">
-              <label className="q-label" htmlFor="sched-end">End time</label>
-              <input
-                className="q-input" id="sched-end" name="endTime" type="time" required
-                disabled={working} defaultValue={selected?.endTime ?? '17:00'}
-              />
-            </div>
-            <fieldset className="q-field q-people-form-wide">
-              <legend className="q-label">Working days</legend>
-              <span className="q-row q-row-sm" role="group" aria-label="Working days">
-                {DAY_LABELS.map((label, i) => (
-                  <label key={label} className="q-meta">
-                    <input
-                      type="checkbox" name="days" value={i + 1} disabled={working}
-                      defaultChecked={selected ? selected.days.includes(i + 1) : i < 5}
-                    />{' '}
-                    {label}
-                  </label>
-                ))}
-              </span>
-            </fieldset>
-          </div>
-          {problem && <p className="q-note q-note-bad" role="alert">{problem}</p>}
-          <div className="q-row q-row-sm">
-            <button className="q-btn q-btn-secondary q-btn-sm" type="submit" disabled={working}>
-              {working ? 'Saving' : selected ? 'Save schedule' : 'Create schedule'}
-            </button>
-            {selected && (
-              <button
-                type="button" className="q-btn q-btn-ghost q-btn-sm" disabled={working}
-                onClick={() => setSelectedId('')}
-              >
-                Cancel edit
-              </button>
-            )}
-          </div>
-        </form>
-      )}
-    </div>
   );
 }

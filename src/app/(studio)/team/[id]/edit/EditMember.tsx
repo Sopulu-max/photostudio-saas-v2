@@ -9,7 +9,7 @@ import {
 } from '@/weave/team/actions';
 import {
   EMPLOYMENT_TYPES, SYSTEM_ROLES, employmentStatusOf, sayLeaving,
-  type EmploymentType, type SystemRole, type TeamMember, type WorkSchedule,
+  type EmploymentType, type SystemRole, type TeamMember,
 } from '@/weave/team/shape';
 
 /**
@@ -25,15 +25,19 @@ import {
  * the crew panel says it is changed on the team page, so this is what that
  * promise means. A configured position supersedes the free-text role.
  */
-export function EditMember({ member, face, departments, positions, managers, schedules, canAssignSystemRole }: {
+const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export function EditMember({ member, face, departments, positions, managers, defaultDays, canAssignSystemRole }: {
   member: TeamMember;
   face: string | null;
   departments: { id: string; name: string }[];
   positions: { id: string; title: string; departmentId: string }[];
   managers: { id: string; name: string }[];
-  schedules: WorkSchedule[];
+  /** The organisation's configured working days, offered when this member has none recorded yet. */
+  defaultDays: number[];
   canAssignSystemRole: boolean;
 }) {
+  const initialDays = member.workingDays ?? defaultDays;
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -83,7 +87,7 @@ export function EditMember({ member, face, departments, positions, managers, sch
                 managerId: String(form.get('managerId') ?? '') || null,
                 employmentType: (String(form.get('employmentType') ?? '') || null) as EmploymentType | null,
                 joinedOn: String(form.get('joinedOn') ?? '') || null,
-                workScheduleId: String(form.get('workScheduleId') ?? '') || null,
+                workingDays: form.getAll('workingDays').map(Number),
                 systemRole: canAssignSystemRole
                   ? (String(form.get('systemRole') ?? '') || null) as SystemRole | null
                   : undefined,
@@ -158,18 +162,21 @@ export function EditMember({ member, face, departments, positions, managers, sch
                 ))}
               </select>
             </div>
-            <div className="q-field">
-              <label className="q-label" htmlFor="workScheduleId">Work schedule</label>
-              <select
-                className="q-input" id="workScheduleId" name="workScheduleId" disabled={working}
-                defaultValue={member.workScheduleId ?? ''}
-              >
-                <option value="">None assigned</option>
-                {schedules.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
+            <fieldset className="q-field q-people-form-wide">
+              <legend className="q-label">Working days</legend>
+              <span className="q-row q-row-sm" role="group" aria-label="Working days">
+                {DAY_LABELS.map((label, i) => (
+                  <label key={label} className="q-meta">
+                    <input
+                      type="checkbox" name="workingDays" value={i + 1} disabled={working}
+                      defaultChecked={initialDays.includes(i + 1)}
+                    />{' '}
+                    {label}
+                  </label>
                 ))}
-              </select>
-            </div>
+              </span>
+              <span className="q-meta-sm">Days this member works. Unticked days are days off; no ticks means no schedule.</span>
+            </fieldset>
             {canAssignSystemRole && (
               <div className="q-field">
                 <label className="q-label" htmlFor="systemRole">System access</label>

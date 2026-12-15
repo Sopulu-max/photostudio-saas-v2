@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { whoIsAsking } from '@/weave/studio';
 import { departments, positions, readMember, team } from '@/weave/team/actions';
-import { workSchedules } from '@/weave/team/attendance';
+import { organization } from '@/weave/settings/actions';
 import { avatarUrls } from '@/weave/people/avatarStorage';
 import { employmentStatusOf } from '@/weave/team/shape';
 import { EditMember } from './EditMember';
@@ -28,12 +28,12 @@ export default async function EditMemberPage({
   const member = await readMember(id);
   if (!member) notFound();
 
-  const [faces, depts, pos, members, schedules] = await Promise.all([
+  const [faces, depts, pos, members, org] = await Promise.all([
     avatarUrls(who.studioId, [member.avatarPath]),
     departments(),
     positions(),
     team(),
-    workSchedules(),
+    organization(),
   ]);
   const face = member.avatarPath ? faces.get(member.avatarPath) ?? null : null;
 
@@ -62,7 +62,7 @@ export default async function EditMemberPage({
         managers={members
           .filter((m) => m.id !== member.id && employmentStatusOf(m) === 'active')
           .map((m) => ({ id: m.id, name: m.name }))}
-        schedules={schedules}
+        defaultDays={org && org.openingHours.length > 0 ? org.openingHours.map((e) => e.day) : [1, 2, 3, 4, 5]}
         canAssignSystemRole={who.systemRole === 'owner'}
       />
     </div>

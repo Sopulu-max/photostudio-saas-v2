@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { whoIsAsking } from '@/weave/studio';
 import { departments, positions, team } from '@/weave/team/actions';
-import { workSchedules } from '@/weave/team/attendance';
+import { organization } from '@/weave/settings/actions';
 import { canManagePeople, employmentStatusOf } from '@/weave/team/shape';
 import { AddEmployee } from './AddEmployee';
 
@@ -27,8 +27,8 @@ export default async function NewEmployeePage() {
     );
   }
 
-  const [depts, pos, members, schedules] = await Promise.all([
-    departments(), positions(), team(), workSchedules(),
+  const [depts, pos, members, org] = await Promise.all([
+    departments(), positions(), team(), organization(),
   ]);
 
   return (
@@ -46,7 +46,7 @@ export default async function NewEmployeePage() {
         managers={members
           .filter((m) => employmentStatusOf(m) === 'active')
           .map((m) => ({ id: m.id, name: m.name }))}
-        schedules={schedules}
+        defaultDays={org && org.openingHours.length > 0 ? org.openingHours.map((e) => e.day) : [1, 2, 3, 4, 5]}
         canAssignSystemRole={who.systemRole === 'owner'}
       />
     </div>

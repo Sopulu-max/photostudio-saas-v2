@@ -4,12 +4,12 @@ import { revalidatePath } from 'next/cache';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
 import {
-  canManagePeople, canRecordAttendance, deriveDayStanding, employmentStatusOf,
-  isWorkingDay, minutesOf, monthlySummary,
+  canRecordAttendance, deriveDayStanding, employmentStatusOf,
+  hoursOn, minutesOf, monthlySummary, saySchedule, workingWeek, WORKING_WEEK_GRACE_MINUTES,
   type AttendanceRecord, type AttendanceStatus, type DayStanding,
-  type WorkSchedule,
+  type WorkingWeek,
 } from './shape';
-import { departments, team, teamActivity } from './actions';
+import { departments, orgDayHours, team, teamActivity } from './actions';
 
 /**
  * Attendance: schedules, recording, corrections and history.
@@ -21,22 +21,6 @@ import { departments, team, teamActivity } from './actions';
  * Corrections never overwrite silently: the previous values are preserved
  * in attendance_corrections beside who corrected them and why.
  */
-
-const SCHEDULE_SELECT = 'id, name, days, start_time, end_time, grace_minutes, status';
-
-type ScheduleRow = {
-  id: string; name: string; days: number[]; start_time: string; end_time: string;
-  grace_minutes: number; status: 'active' | 'inactive';
-};
-
-function scheduleOf(row: ScheduleRow | null): WorkSchedule | null {
-  if (!row || row.status !== 'active') return null;
-  return {
-    id: row.id, name: row.name, days: row.days,
-    startTime: row.start_time, endTime: row.end_time,
-    graceMinutes: row.grace_minutes, status: row.status,
-  };
-}
 
 /*
  * Organisation timezone: attendance dates and lateness are read in the
@@ -107,96 +91,6 @@ function requireRecorder(role: string, selfId?: string, personId?: string): void
   throw new Error('Not permitted');
 }
 
-function validScheduleInput(input: {
-  name?: string; days?: number[]; startTime?: string; endTime?: string; graceMinutes?: number;
-}): { name: string; days: number[]; start_time: string; end_time: string; grace_minutes: number } {
-  const name = input.name?.trim() ?? '';
-  if (!name) throw new Error('Give the schedule a name.');
-  const days = [...new Set(input.days ?? [])].sort((a, b) => a - b);
-  if (days.length === 0 || days.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) {
-    throw new Error('Select at least one working day.');
-  }
-  const start = input.startTime ?? '';
-  const end = input.endTime ?? '';
-  const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
-  if (!timeRe.test(start) || !timeRe.test(end)) throw new Error('Enter valid start and end times.');
-  if (minutesOf(end) <= minutesOf(start)) throw new Error('End time must be after start time.');
-  const grace = input.graceMinutes ?? 15;
-  if (!Number.isInteger(grace) || grace < 0) throw new Error('Grace period must be zero or more minutes.');
-  return { name, days, start_time: start, end_time: end, grace_minutes: grace };
-}
-
-export async function workSchedules(): Promise<WorkSchedule[]> {
-  const who = await whoIsAsking();
-  if (!who) return [];
-
-  const { data, error } = await db.from('work_schedules')
-    .select(SCHEDULE_SELECT)
-    .eq('studio_id', who.studioId)
-    .order('name', { ascending: true });
-
-  if (error) {
-    console.error('Failed to read work schedules:', error);
-    return [];
-  }
-  return ((data ?? []) as unknown as ScheduleRow[]).map((row) => scheduleOf(row)!).filter(Boolean);
-}
-
-export async function createWorkSchedule(input: {
-  name: string; days: number[]; startTime: string; endTime: string; graceMinutes?: number;
-}): Promise<{ id: string }> {
-  const who = await whoIsAsking();
-  if (!who) throw new Error('Sign in first');
-  if (!canManagePeople(who.systemRole as never)) throw new Error('Not permitted');
-  const fields = validScheduleInput(input);
-
-  const { data, error } = await db.from('work_schedules').insert({
-    studio_id: who.studioId, ...fields,
-  }).select('id').single();
-  if (error || !data) {
-    console.error('Could not create work schedule:', error);
-    throw new Error('Could not create that schedule');
-  }
-
-  await recordEvent(who.studioId, who.personId, data.id, 'schedule_created', { name: fields.name });
-  revalidatePath('/team/attendance');
-  return { id: data.id };
-}
-
-export async function updateWorkSchedule(input: {
-  id: string; name: string; days: number[]; startTime: string; endTime: string; graceMinutes?: number;
-}): Promise<void> {
-  const who = await whoIsAsking();
-  if (!who) throw new Error('Sign in first');
-  if (!canManagePeople(who.systemRole as never)) throw new Error('Not permitted');
-  const fields = validScheduleInput(input);
-
-  const { error } = await db.from('work_schedules')
-    .update({ ...fields, updated_at: new Date().toISOString() })
-    .eq('id', input.id).eq('studio_id', who.studioId);
-  if (error) throw new Error('Could not save that schedule');
-
-  await recordEvent(who.studioId, who.personId, input.id, 'schedule_amended', { name: fields.name });
-  revalidatePath('/team/attendance');
-}
-
-export async function setWorkScheduleStatus(input: { id: string; status: 'active' | 'inactive' }): Promise<void> {
-  const who = await whoIsAsking();
-  if (!who) throw new Error('Sign in first');
-  if (!canManagePeople(who.systemRole as never)) throw new Error('Not permitted');
-
-  const { error } = await db.from('work_schedules')
-    .update({ status: input.status, updated_at: new Date().toISOString() })
-    .eq('id', input.id).eq('studio_id', who.studioId);
-  if (error) throw new Error('Could not do that');
-
-  await recordEvent(
-    who.studioId, who.personId, input.id,
-    input.status === 'inactive' ? 'schedule_deactivated' : 'schedule_activated', {},
-  );
-  revalidatePath('/team/attendance');
-}
-
 /* ---- Reading one day ------------------------------------------------------- */
 
 export type AttendanceRow = {
@@ -218,15 +112,14 @@ export type AttendanceRow = {
 type EmployeeRow = {
   id: string; name: string; employee_code: string | null;
   department_id: string | null; suspended_at: string | null;
+  working_days: number[] | null;
   department: { name: string } | null;
   position: { title: string } | null;
-  schedule: ScheduleRow | null;
 };
 
 const EMPLOYEE_SELECT =
-  'id, name, employee_code, department_id, suspended_at, '
-  + 'department:departments!people_department_id_fkey(name), position:positions!people_position_id_fkey(title), '
-  + 'schedule:work_schedules!people_work_schedule_id_fkey(days, start_time, end_time, grace_minutes, status, name, id)';
+  'id, name, employee_code, department_id, suspended_at, working_days, '
+  + 'department:departments!people_department_id_fkey(name), position:positions!people_position_id_fkey(title)';
 
 async function employeesOf(studioId: string, date: string): Promise<EmployeeRow[]> {
   const { data, error } = await db.from('people')
@@ -273,11 +166,12 @@ export async function attendanceForDate(
   const today = todayIn(tz);
   const nowMinutes = minutesIn(tz, new Date().toISOString());
   const canRecord = canRecordAttendance(who.systemRole as never);
+  const studioHours = await orgDayHours(who.studioId);
 
   return employees
     .filter((e) => !opts.departmentId || e.department_id === opts.departmentId)
     .map((employee) => {
-      const schedule = scheduleOf(employee.schedule);
+      const week = workingWeek(employee.working_days, studioHours);
       const record = byPerson.get(employee.id) ?? null;
       return {
         personId: employee.id,
@@ -286,11 +180,11 @@ export async function attendanceForDate(
         departmentId: employee.department_id,
         departmentName: employee.department?.name ?? null,
         positionTitle: employee.position?.title ?? null,
-        scheduledStart: schedule && isWorkingDay(schedule, date) ? schedule.startTime : null,
+        scheduledStart: week ? hoursOn(week, date)?.startTime ?? null : null,
         checkInAt: record?.checkInAt ?? null,
         checkOutAt: record?.checkOutAt ?? null,
         status: deriveDayStanding({
-          schedule, date, today, nowMinutes,
+          week, date, today, nowMinutes,
           recordStatus: record?.status ?? null,
           suspended: Boolean(employee.suspended_at),
         }),
@@ -305,16 +199,17 @@ export async function attendanceForDate(
 
 async function employeeForRecording(studioId: string, personId: string) {
   const { data } = await db.from('people')
-    .select('id, name, joined_at, left_at, suspended_at, schedule:work_schedules!people_work_schedule_id_fkey(days, start_time, end_time, grace_minutes, status, name, id)')
+    .select('id, name, joined_at, left_at, suspended_at, working_days')
     .eq('id', personId).eq('studio_id', studioId)
     .not('joined_at', 'is', null)
     .maybeSingle();
   return (data ?? null) as (EmployeeRow & { joined_at: string; left_at: string | null }) | null;
 }
 
-function storedStatusForCheckIn(schedule: WorkSchedule | null, atIso: string, tz: string): AttendanceStatus {
-  if (!schedule) return 'present';
-  return minutesIn(tz, atIso) > minutesOf(schedule.startTime) + schedule.graceMinutes ? 'late' : 'present';
+function storedStatusForCheckIn(week: WorkingWeek | null, atIso: string, tz: string): AttendanceStatus {
+  const hours = week ? hoursOn(week, dateIn(tz, atIso)) : null;
+  if (!hours) return 'present';
+  return minutesIn(tz, atIso) > minutesOf(hours.startTime) + WORKING_WEEK_GRACE_MINUTES ? 'late' : 'present';
 }
 
 async function attendanceOn(studioId: string, personId: string, date: string) {
@@ -344,8 +239,8 @@ export async function recordCheckIn(input: { personId: string; at?: string }): P
   const existing = await attendanceOn(who.studioId, input.personId, date);
   if (existing?.check_in_at) throw new Error('Already checked in for that day.');
 
-  const schedule = scheduleOf(employee.schedule);
-  const status = storedStatusForCheckIn(schedule, atIso, tz);
+  const week = workingWeek(employee.working_days, await orgDayHours(who.studioId));
+  const status = storedStatusForCheckIn(week, atIso, tz);
 
   let attendanceId = existing?.id;
   if (existing) {
@@ -423,9 +318,9 @@ export async function recordManual(input: {
   const checkOutAt = input.checkOut ? zonedIso(tz, input.date, input.checkOut) : null;
   if (checkInAt && checkOutAt && checkOutAt < checkInAt) throw new Error('Check-out must be after check-in.');
 
-  const schedule = scheduleOf(employee.schedule);
+  const week = workingWeek(employee.working_days, await orgDayHours(who.studioId));
   const status: AttendanceStatus = input.status
-    ?? (checkInAt ? storedStatusForCheckIn(schedule, checkInAt, tz) : 'present');
+    ?? (checkInAt ? storedStatusForCheckIn(week, checkInAt, tz) : 'present');
 
   const existing = await attendanceOn(who.studioId, input.personId, input.date);
   if (existing) {
@@ -591,6 +486,8 @@ export type MonthlySummaryRow = {
   name: string;
   employeeCode: string | null;
   departmentName: string | null;
+  /** The schedule in force, as a pattern — null reads as "No schedule" beside the counts it explains. */
+  schedulePattern: string | null;
   summary: ReturnType<typeof monthlySummary>;
 };
 
@@ -616,6 +513,7 @@ export async function monthlySummaries(month: string): Promise<MonthlySummaryRow
     joined_at: string; left_at: string | null;
   })[];
   const today = todayIn(await orgTimezone(who.studioId));
+  const studioHours = await orgDayHours(who.studioId);
 
   return rows
     .filter((p) => !p.left_at || p.left_at.slice(0, 10) >= from)
@@ -624,8 +522,9 @@ export async function monthlySummaries(month: string): Promise<MonthlySummaryRow
       name: person.name,
       employeeCode: person.employee_code,
       departmentName: person.department?.name ?? null,
+      schedulePattern: saySchedule(workingWeek(person.working_days, studioHours)),
       summary: monthlySummary({
-        schedule: scheduleOf(person.schedule),
+        week: workingWeek(person.working_days, studioHours),
         records: records.filter((r) => r.personId === person.id),
         month,
         employedFrom: person.joined_at.slice(0, 10),

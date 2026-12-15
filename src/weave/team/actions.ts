@@ -5,16 +5,16 @@ import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
 import type { BookingStage } from '@/weave/bookings/shape';
 import {
-  canManagePeople, EMPLOYMENT_TYPES, SYSTEM_ROLES,
-  type Department, type EmploymentType, type Position, type SystemRole, type TeamMember,
+  canManagePeople, EMPLOYMENT_TYPES, saySchedule, SYSTEM_ROLES, workingWeek,
+  type Department, type EmploymentType, type Position, type StudioDayHours, type SystemRole, type TeamMember,
 } from './shape';
 
 const MEMBER_SELECT =
   'id, name, email, phone, avatar_path, joined_at, left_at, '
   + 'department_id, position_id, manager_id, employee_code, employment_type, address, '
-  + 'suspended_at, system_role, work_schedule_id, '
+  + 'suspended_at, system_role, working_days, '
   + 'department:departments!people_department_id_fkey(name), position:positions!people_position_id_fkey(title), '
-  + 'manager:people!manager_id(name), schedule:work_schedules!people_work_schedule_id_fkey(name), '
+  + 'manager:people!manager_id(name), '
   + 'crew:crew(booking:bookings(scheduled_for))';
 
 type MemberRow = {
@@ -23,15 +23,37 @@ type MemberRow = {
   joined_at: string; left_at: string | null;
   department_id: string | null; position_id: string | null; manager_id: string | null;
   employee_code: string | null; employment_type: EmploymentType | null; address: string | null;
-  suspended_at: string | null; system_role: SystemRole; work_schedule_id: string | null;
+  suspended_at: string | null; system_role: SystemRole;
+  working_days: number[] | null;
   department: { name: string } | null;
   position: { title: string } | null;
   manager: { name: string } | null;
-  schedule: { name: string } | null;
   crew: { booking: { scheduled_for: string | null } | null }[];
 };
 
-function memberOf(row: MemberRow, today: string): TeamMember {
+/** The studio's opening hours by weekday — the hours every member's working week runs on. */
+export async function orgDayHours(studioId: string): Promise<StudioDayHours[]> {
+  const { data } = await db.from('studios')
+    .select('opening_hours')
+    .eq('id', studioId).maybeSingle();
+  const raw = (data as { opening_hours: unknown } | null)?.opening_hours;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    const e = entry as Partial<StudioDayHours> | null;
+    const day = e?.day;
+    const open = e?.open;
+    const close = e?.close;
+    return day !== undefined && Number.isInteger(day) && day >= 1 && day <= 7 && open && close
+      ? [{ day, open: String(open), close: String(close) }]
+      : [];
+  });
+}
+
+function memberOf(
+  row: MemberRow,
+  today: string,
+  studioHours: StudioDayHours[],
+): TeamMember {
   return {
     id: row.id,
     name: row.name,
@@ -60,9 +82,32 @@ function memberOf(row: MemberRow, today: string): TeamMember {
     address: row.address,
     suspendedAt: row.suspended_at,
     systemRole: row.system_role,
-    workScheduleId: row.work_schedule_id,
-    workScheduleName: row.schedule?.name ?? null,
+    workingDays: row.working_days,
+    schedulePattern: saySchedule(workingWeek(row.working_days, studioHours)),
   };
+}
+
+export type MemberScheduleInput = {
+  /** ISO weekdays 1 (Mon) .. 7 (Sun) this member works. Empty clears the week. Hours come from the studio. */
+  workingDays?: number[];
+};
+
+/**
+ * A member's own working week, entered on the member form and stored on
+ * their row. The hours of that week are the studio's opening and closing
+ * hours (Business Configuration), read live wherever attendance derives –
+ * one place to change them, effective for everyone at once. Unticked days
+ * are days off; an empty tick list is an explicit "no week recorded".
+ */
+async function memberWeekPatch(input: MemberScheduleInput): Promise<
+  { provided: false } | { provided: true; fields: { working_days: number[] | null } }
+> {
+  if (input.workingDays === undefined) return { provided: false };
+  const days = [...new Set(input.workingDays)].sort((a, b) => a - b);
+  if (days.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) {
+    throw new Error('Select valid working days.');
+  }
+  return { provided: true, fields: { working_days: days.length > 0 ? days : null } };
 }
 
 /** People management is owner/administrator work, enforced here, not by hiding buttons. */
@@ -70,7 +115,7 @@ function requirePeopleManager(role: string): void {
   if (!canManagePeople(role as SystemRole)) throw new Error('Not permitted');
 }
 
-async function belongsToStudio(table: 'departments' | 'positions' | 'work_schedules', studioId: string, id: string) {
+async function belongsToStudio(table: 'departments' | 'positions', studioId: string, id: string) {
   const { data } = await db.from(table).select('id, status').eq('id', id).eq('studio_id', studioId).maybeSingle();
   return (data ?? null) as { id: string; status: string } | null;
 }
@@ -190,7 +235,8 @@ export async function team(): Promise<TeamMember[]> {
     return [];
   }
 
-  return ((data ?? []) as unknown as MemberRow[]).map((row) => memberOf(row, today));
+  const studioHours = await orgDayHours(who.studioId);
+  return ((data ?? []) as unknown as MemberRow[]).map((row) => memberOf(row, today, studioHours));
 }
 
 /**
@@ -209,8 +255,7 @@ export async function addToTeam(input: {
   joinedOn?: string | null;
   /** Only an owner may assign system access above staff. */
   systemRole?: SystemRole | null;
-  workScheduleId?: string | null;
-}): Promise<{ id: string }> {
+} & MemberScheduleInput): Promise<{ id: string }> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
   requirePeopleManager(who.systemRole);
@@ -226,12 +271,8 @@ export async function addToTeam(input: {
   const assignment = await validateAssignment(who.studioId, input);
   const employmentType = validEmploymentType(input.employmentType);
 
-  let workScheduleId: string | null = null;
-  if (input.workScheduleId) {
-    const schedule = await belongsToStudio('work_schedules', who.studioId, input.workScheduleId);
-    if (!schedule) throw new Error('Work schedule not found.');
-    workScheduleId = input.workScheduleId;
-  }
+  const week = await memberWeekPatch(input);
+  const weekFields = week.provided ? week.fields : { working_days: null };
 
   let joinedAt = new Date().toISOString();
   if (input.joinedOn) {
@@ -252,7 +293,7 @@ export async function addToTeam(input: {
     manager_id: assignment.managerId,
     employee_code: employeeCode,
     employment_type: employmentType,
-    work_schedule_id: workScheduleId,
+    ...weekFields,
     system_role: systemRole ?? 'staff',
     joined_at: joinedAt,
   }).select('id').single();
@@ -347,13 +388,12 @@ export async function amendMember(input: {
   employmentType?: EmploymentType | null;
   joinedOn?: string | null;
   systemRole?: SystemRole | null;
-  workScheduleId?: string | null;
-}): Promise<void> {
+} & MemberScheduleInput): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
   requirePeopleManager(who.systemRole);
 
-  const patch: Record<string, string | null> = {};
+  const patch: Record<string, unknown> = {};
   if (input.name !== undefined) {
     const name = input.name.trim();
     /* A person with no name is a row nobody can find again. */
@@ -370,13 +410,8 @@ export async function amendMember(input: {
     patch.system_role = validSystemRole(input.systemRole);
   }
 
-  if (input.workScheduleId !== undefined) {
-    if (input.workScheduleId) {
-      const schedule = await belongsToStudio('work_schedules', who.studioId, input.workScheduleId);
-      if (!schedule) throw new Error('Work schedule not found.');
-    }
-    patch.work_schedule_id = input.workScheduleId;
-  }
+  const week = await memberWeekPatch(input);
+  if (week.provided) Object.assign(patch, week.fields);
 
   if (input.joinedOn !== undefined && input.joinedOn) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.joinedOn)) throw new Error('Enter a valid joined date.');
@@ -421,7 +456,7 @@ export async function amendMember(input: {
 
   if (Object.keys(patch).length === 0) return;
 
-  if (patch.email && !patch.email.includes('@')) {
+  if (typeof patch.email === 'string' && patch.email && !patch.email.includes('@')) {
     throw new Error('That is not an email address');
   }
 
@@ -476,7 +511,7 @@ export async function readMember(personId: string): Promise<TeamMember | null> {
   }
   if (!data) return null;
 
-  return memberOf(data as unknown as MemberRow, today);
+  return memberOf(data as unknown as MemberRow, today, await orgDayHours(who.studioId));
 }
 
 /** One booking somebody is on, for their own page. */

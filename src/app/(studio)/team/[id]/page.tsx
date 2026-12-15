@@ -150,6 +150,12 @@ export default async function MemberPage({
       detail: member.positionTitle ?? 'No position',
       warn: false,
     },
+    {
+      label: 'Working days',
+      value: member.schedulePattern ?? 'None set',
+      detail: member.schedulePattern ? undefined : 'No week recorded',
+      warn: !member.schedulePattern,
+    },
     { label: 'Next shoot', value: next ? short(next) : 'No date set', detail: next ? undefined : 'Nothing dated ahead', warn: false },
     here
       ? { label: 'Here since', value: short(member.joinedAt), detail: tenure ?? undefined, warn: false }
@@ -275,8 +281,8 @@ export default async function MemberPage({
               <dd><EmploymentStatusTag member={member} /></dd>
             </div>
             <div>
-              <dt>Work schedule</dt>
-              <dd>{member.workScheduleName ?? <span className="q-profile-absent">None assigned</span>}</dd>
+              <dt>Working days</dt>
+              <dd>{member.schedulePattern ?? <span className="q-profile-absent">None set</span>}</dd>
             </div>
             <div>
               <dt>System access</dt>

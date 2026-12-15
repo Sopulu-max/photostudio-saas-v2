@@ -76,7 +76,8 @@ it('completes the organisation in place: profile, configuration, locations, bran
   /* Configuration validates and normalises. */
   await updateBusinessConfiguration({
     currency: 'usd', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY',
-    timeFormat: '12h', defaultWorkingDays: [5, 1, 2, 3, 4], defaultStartTime: '08:00', defaultEndTime: '17:00',
+    timeFormat: '12h',
+    openingHours: [5, 1, 2, 3, 4].map((day) => ({ day, open: '08:00', close: '17:00' })),
   });
   await expect(updateBusinessConfiguration({ currency: 'XX' })).rejects.toThrow('valid currency');
   await expect(updateBusinessConfiguration({ timezone: 'Mars/Olympus' })).rejects.toThrow('valid timezone');
@@ -84,8 +85,8 @@ it('completes the organisation in place: profile, configuration, locations, bran
   const configured = await organization();
   expect(configured).toMatchObject({
     currency: 'USD', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY',
-    timeFormat: '12h', defaultWorkingDays: [1, 2, 3, 4, 5],
-    defaultStartTime: '08:00', defaultEndTime: '17:00',
+    timeFormat: '12h',
+    openingHours: [1, 2, 3, 4, 5].map((day) => ({ day, open: '08:00', close: '17:00' })),
   });
 
   /* The configured currency is the invoice price fallback. */

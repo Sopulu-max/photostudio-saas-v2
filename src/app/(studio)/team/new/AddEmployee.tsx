@@ -4,16 +4,19 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { addToTeam } from '@/weave/team/actions';
 import {
-  EMPLOYMENT_TYPES, SYSTEM_ROLES, type EmploymentType, type SystemRole, type WorkSchedule,
+  EMPLOYMENT_TYPES, SYSTEM_ROLES, type EmploymentType, type SystemRole,
 } from '@/weave/team/shape';
 
 type Option = { id: string; name: string };
 
-export function AddEmployee({ departments, positions, managers, schedules, canAssignSystemRole }: {
+const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export function AddEmployee({ departments, positions, managers, defaultDays, canAssignSystemRole }: {
   departments: Option[];
   positions: { id: string; title: string; departmentId: string }[];
   managers: Option[];
-  schedules: WorkSchedule[];
+  /** The organisation's configured working days, offered as this member's starting pattern. */
+  defaultDays: number[];
   canAssignSystemRole: boolean;
 }) {
   const router = useRouter();
@@ -49,7 +52,7 @@ export function AddEmployee({ departments, positions, managers, schedules, canAs
           managerId: String(form.get('managerId') ?? '') || null,
           employmentType: (String(form.get('employmentType') ?? '') || null) as EmploymentType | null,
           joinedOn: String(form.get('joinedOn') ?? '') || null,
-          workScheduleId: String(form.get('workScheduleId') ?? '') || null,
+          workingDays: form.getAll('workingDays').map(Number),
           systemRole: canAssignSystemRole
             ? (String(form.get('systemRole') ?? '') || null) as SystemRole | null
             : null,
@@ -147,15 +150,21 @@ export function AddEmployee({ departments, positions, managers, schedules, canAs
               ))}
             </select>
           </div>
-          <div className="q-field">
-            <label className="q-label" htmlFor="workScheduleId">Work schedule</label>
-            <select className="q-input" id="workScheduleId" name="workScheduleId" disabled={working}>
-              <option value="">No schedule assigned</option>
-              {schedules.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
+          <fieldset className="q-field q-people-form-wide">
+            <legend className="q-label">Working days</legend>
+            <span className="q-row q-row-sm" role="group" aria-label="Working days">
+              {DAY_LABELS.map((label, i) => (
+                <label key={label} className="q-meta">
+                  <input
+                    type="checkbox" name="workingDays" value={i + 1} disabled={working}
+                    defaultChecked={defaultDays.includes(i + 1)}
+                  />{' '}
+                  {label}
+                </label>
               ))}
-            </select>
-          </div>
+            </span>
+            <span className="q-meta-sm">Days this member works. Unticked days are days off; no ticks means no schedule.</span>
+          </fieldset>
           {canAssignSystemRole && (
             <div className="q-field">
               <label className="q-label" htmlFor="systemRole">System access</label>

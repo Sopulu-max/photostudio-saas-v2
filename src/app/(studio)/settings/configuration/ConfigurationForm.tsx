@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { updateBusinessConfiguration } from '@/weave/settings/actions';
-import { DATE_FORMATS, TIME_FORMATS, type Organization } from '@/weave/settings/shape';
+import { DATE_FORMATS, studioHoursSummary, TIME_FORMATS, type Organization } from '@/weave/settings/shape';
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const CURRENCIES = ['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'KES', 'ZAR', 'CAD', 'AUD'];
@@ -17,6 +17,9 @@ export function ConfigurationForm({ organization, timezones, canManage }: {
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [working, start] = useTransition();
+  const [openDays, setOpenDays] = useState<Set<number>>(
+    () => new Set(organization.openingHours.map((e) => e.day)),
+  );
 
   if (!canManage) {
     const rows: [string, string][] = [
@@ -24,12 +27,7 @@ export function ConfigurationForm({ organization, timezones, canManage }: {
       ['Timezone', organization.timezone ?? 'Server local time'],
       ['Date format', organization.dateFormat ?? 'Default'],
       ['Time format', organization.timeFormat ?? 'Default'],
-      ['Default working days', organization.defaultWorkingDays.length > 0
-        ? organization.defaultWorkingDays.map((d) => DAY_LABELS[d - 1]).join(', ')
-        : 'Not set'],
-      ['Default hours', organization.defaultStartTime
-        ? `${organization.defaultStartTime} – ${organization.defaultEndTime ?? ''}`
-        : 'Not set'],
+      ['Opening hours', studioHoursSummary(organization.openingHours)],
     ];
     return (
       <section className="q-card q-profile-card" aria-label="Business configuration">
@@ -58,9 +56,11 @@ export function ConfigurationForm({ organization, timezones, canManage }: {
           timezone: String(form.get('timezone') ?? ''),
           dateFormat: String(form.get('dateFormat') ?? ''),
           timeFormat: String(form.get('timeFormat') ?? ''),
-          defaultWorkingDays: form.getAll('days').map(Number),
-          defaultStartTime: String(form.get('defaultStartTime') ?? ''),
-          defaultEndTime: String(form.get('defaultEndTime') ?? ''),
+          openingHours: form.getAll('openDay').map(Number).map((day) => ({
+            day,
+            open: String(form.get(`open_${day}`) ?? '08:00'),
+            close: String(form.get(`close_${day}`) ?? '17:00'),
+          })),
         });
         setSaid('Saved');
         router.refresh();
@@ -128,39 +128,47 @@ export function ConfigurationForm({ organization, timezones, canManage }: {
       </section>
 
       <section className="q-card q-stack q-stack-sm" aria-labelledby="config-hours-heading">
-        <h2 id="config-hours-heading" className="q-reading">Default working hours</h2>
-        <p className="q-meta">Used when creating a new work schedule. Existing schedules keep their own hours.</p>
-        <div className="q-people-form-grid">
-          <fieldset className="q-field">
-            <legend className="q-label">Working days</legend>
-            <span className="q-row q-row-sm" role="group" aria-label="Default working days">
-              {DAY_LABELS.map((label, i) => (
-                <label key={label} className="q-meta">
+        <h2 id="config-hours-heading" className="q-reading">Opening and closing hours</h2>
+        <p className="q-meta">Each weekday carries its own hours; a weekday left unticked is closed. Every member&rsquo;s working week runs on them, and the open days are the starting pattern offered on a new member&rsquo;s form.</p>
+        <div className="q-stack q-stack-sm">
+          {DAY_LABELS.map((label, i) => {
+            const day = i + 1;
+            const entry = organization.openingHours.find((e) => e.day === day);
+            const isOpen = openDays.has(day);
+            return (
+              <div key={day} className="q-row q-row-sm">
+                <label className="q-meta">
                   <input
-                    type="checkbox" name="days" value={i + 1} disabled={working}
-                    defaultChecked={organization.defaultWorkingDays.includes(i + 1)}
+                    type="checkbox" name="openDay" value={day} checked={isOpen} disabled={working}
+                    onChange={(event) => {
+                      setOpenDays((current) => {
+                        const next = new Set(current);
+                        if (event.target.checked) next.add(day);
+                        else next.delete(day);
+                        return next;
+                      });
+                      setProblem(null);
+                    }}
                   />{' '}
                   {label}
                 </label>
-              ))}
-            </span>
-          </fieldset>
-          <div className="q-people-form-grid">
-            <div className="q-field">
-              <label className="q-label" htmlFor="cfg-start">Start time</label>
-              <input
-                className="q-input" id="cfg-start" name="defaultStartTime" type="time" disabled={working}
-                defaultValue={organization.defaultStartTime ?? ''}
-              />
-            </div>
-            <div className="q-field">
-              <label className="q-label" htmlFor="cfg-end">End time</label>
-              <input
-                className="q-input" id="cfg-end" name="defaultEndTime" type="time" disabled={working}
-                defaultValue={organization.defaultEndTime ?? ''}
-              />
-            </div>
-          </div>
+                <label className="q-field">
+                  <span className="q-label">Opening</span>
+                  <input
+                    className="q-input q-input-sm" type="time" name={`open_${day}`}
+                    defaultValue={entry?.open ?? '08:00'} disabled={working || !isOpen}
+                  />
+                </label>
+                <label className="q-field">
+                  <span className="q-label">Closing</span>
+                  <input
+                    className="q-input q-input-sm" type="time" name={`close_${day}`}
+                    defaultValue={entry?.close ?? '17:00'} disabled={working || !isOpen}
+                  />
+                </label>
+              </div>
+            );
+          })}
         </div>
       </section>
 

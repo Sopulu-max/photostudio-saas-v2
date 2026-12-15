@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   canManagePeople, canRecordAttendance, deriveDayStanding, employmentStatusOf,
   groupWorkByDay, monthlySummary, nextShootOn, sayDone, sayLeaving, sayLoad,
-  sayTeam, sayTenure, worksHere, type TeamMember, type WorkSchedule,
+  saySchedule, sayTeam, sayTenure, sayWorkingDays, worksHere, type TeamMember, type WorkingWeek,
 } from '@/weave/team/shape';
 import { applyPeopleFilters, filterPeople, type PeopleFilters } from '@/weave/team/register';
 
@@ -18,7 +18,7 @@ const member = (over: Partial<TeamMember> & { id: string; name: string }): TeamM
   departmentId: null, departmentName: null, positionId: null, positionTitle: null,
   managerId: null, managerName: null, employeeCode: null, employmentType: null,
   address: null, suspendedAt: null, systemRole: 'staff',
-  workScheduleId: null, workScheduleName: null, ...over,
+  workingDays: null, schedulePattern: null, ...over,
 });
 
 describe('working here', () => {
@@ -180,12 +180,15 @@ describe('the people directory filters', () => {
 });
 
 describe('attendance derivation', () => {
-  const schedule: WorkSchedule = {
-    id: 's1', name: 'Studio hours', days: [1, 2, 3, 4, 5],
-    startTime: '08:00', endTime: '17:00', graceMinutes: 15, status: 'active',
+  const week: WorkingWeek = {
+    byDay: {
+      1: { startTime: '08:00', endTime: '17:00' }, 2: { startTime: '08:00', endTime: '17:00' },
+      3: { startTime: '08:00', endTime: '17:00' }, 4: { startTime: '08:00', endTime: '17:00' },
+      5: { startTime: '08:00', endTime: '17:00' },
+    },
   };
   // Monday 2026-12-07, Tuesday 2026-12-08.
-  const base = { schedule, today: '2026-12-08', recordStatus: null, suspended: false };
+  const base = { week, today: '2026-12-08', recordStatus: null, suspended: false };
 
   it('a past working day with no record is absent; a Saturday is off', () => {
     expect(deriveDayStanding({ ...base, date: '2026-12-07', nowMinutes: 600 })).toBe('absent');
@@ -202,9 +205,27 @@ describe('attendance derivation', () => {
     expect(deriveDayStanding({ ...base, date: '2026-12-07', nowMinutes: 600, suspended: true })).toBe('suspended');
   });
 
+  it('no schedule assigned is its own standing, never a day off', () => {
+    const bare = { ...base, week: null };
+    expect(deriveDayStanding({ ...bare, date: '2026-12-07', nowMinutes: 600 })).toBe('no-schedule');
+    expect(deriveDayStanding({ ...bare, date: '2026-12-05', nowMinutes: 600 })).toBe('no-schedule');
+    expect(deriveDayStanding({ ...bare, date: '2026-12-07', nowMinutes: 600, recordStatus: 'present' })).toBe('present');
+  });
+
+  it('says a working week the way a studio would', () => {
+    expect(sayWorkingDays([1, 2, 3, 4, 5])).toBe('Mon–Fri');
+    expect(sayWorkingDays([6])).toBe('Sat');
+    expect(sayWorkingDays([1, 2, 4])).toBe('Mon–Tue, Thu');
+    expect(sayWorkingDays([5, 6])).toBe('Fri–Sat');
+    expect(sayWorkingDays([1, 2, 3, 4, 5, 6, 7])).toBe('Every day');
+    expect(saySchedule(week)).toBe('Mon–Fri 08:00–17:00');
+    expect(saySchedule({ byDay: {} })).toBe('Studio closed');
+    expect(saySchedule(null)).toBeNull();
+  });
+
   it('a monthly summary counts working days only, up to today', () => {
     const summary = monthlySummary({
-      schedule,
+      week,
       records: [
         { date: '2026-12-07', status: 'present' },
         { date: '2026-12-08', status: 'late' },

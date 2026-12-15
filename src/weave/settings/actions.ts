@@ -7,8 +7,8 @@ import { whoIsAsking } from '@/weave/studio';
 import { isInvoiceCurrency } from '@/weave/payments/shape';
 import { amendMember } from '@/weave/team/actions';
 import {
-  canManagePeople, employmentStatusOf, SYSTEM_ROLES,
-  type SystemRole,
+  canManagePeople, employmentStatusOf, minutesOf, SYSTEM_ROLES,
+  type StudioDayHours, type SystemRole,
 } from '@/weave/team/shape';
 import { DATE_FORMATS, TIME_FORMATS, type Organization, type OrganizationLocation, type OrgMember } from './shape';
 
@@ -27,8 +27,7 @@ const ORG_SELECT =
   + 'description, official_email, phone, website, address, city, state, country, '
   + 'registration_number, tax_id, logo_path, secondary_logo_path, '
   + 'brand_primary_color, brand_secondary_color, brand_description, social_links, '
-  + 'currency, timezone, date_format, time_format, '
-  + 'default_working_days, default_start_time, default_end_time';
+  + 'currency, timezone, date_format, time_format, opening_hours';
 
 type OrgRow = {
   id: string; name: string; slug: string | null;
@@ -43,8 +42,7 @@ type OrgRow = {
   brand_description: string | null; social_links: Record<string, string> | null;
   currency: string | null; timezone: string | null;
   date_format: string | null; time_format: string | null;
-  default_working_days: number[] | null;
-  default_start_time: string | null; default_end_time: string | null;
+  opening_hours: StudioDayHours[] | null;
 };
 
 function organizationOf(row: OrgRow): Organization {
@@ -75,9 +73,7 @@ function organizationOf(row: OrgRow): Organization {
     timezone: row.timezone,
     dateFormat: row.date_format,
     timeFormat: row.time_format,
-    defaultWorkingDays: row.default_working_days ?? [],
-    defaultStartTime: row.default_start_time,
-    defaultEndTime: row.default_end_time,
+    openingHours: row.opening_hours ?? [],
   };
 }
 
@@ -181,9 +177,8 @@ export async function updateBusinessConfiguration(input: {
   timezone?: string | null;
   dateFormat?: string | null;
   timeFormat?: string | null;
-  defaultWorkingDays?: number[] | null;
-  defaultStartTime?: string | null;
-  defaultEndTime?: string | null;
+  /** Opening hours by weekday — each open day with its own times. An empty list closes the studio every day. */
+  openingHours?: StudioDayHours[] | null;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
@@ -217,30 +212,24 @@ export async function updateBusinessConfiguration(input: {
     }
     patch.time_format = timeFormat;
   }
-  if (input.defaultWorkingDays !== undefined) {
-    const days = [...new Set(input.defaultWorkingDays ?? [])].sort((a, b) => a - b);
-    if (days.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) {
-      throw new Error('Select valid working days.');
+  if (input.openingHours !== undefined) {
+    const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const entries = input.openingHours ?? [];
+    const seen = new Set<number>();
+    for (const entry of entries) {
+      if (!Number.isInteger(entry.day) || entry.day < 1 || entry.day > 7 || seen.has(entry.day)) {
+        throw new Error('Select valid opening days.');
+      }
+      seen.add(entry.day);
+      if (!timeRe.test(entry.open) || !timeRe.test(entry.close)) {
+        throw new Error('Enter valid opening and closing times.');
+      }
+      if (minutesOf(entry.close) <= minutesOf(entry.open)) {
+        throw new Error('Closing time must be after opening time.');
+      }
     }
-    patch.default_working_days = days.length > 0 ? days : null;
+    patch.opening_hours = [...entries].sort((a, b) => a.day - b.day);
   }
-
-  const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
-  const start = input.defaultStartTime !== undefined ? clean(input.defaultStartTime) : undefined;
-  const end = input.defaultEndTime !== undefined ? clean(input.defaultEndTime) : undefined;
-  if (start !== undefined && start && !timeRe.test(start)) throw new Error('Enter a valid start time.');
-  if (end !== undefined && end && !timeRe.test(end)) throw new Error('Enter a valid end time.');
-  // Cross-check against stored values when only one side is being changed.
-  let startTime = start ?? null;
-  let endTime = end ?? null;
-  if (start === undefined || end === undefined) {
-    const current = await organization();
-    startTime = start === undefined ? current?.defaultStartTime ?? null : start;
-    endTime = end === undefined ? current?.defaultEndTime ?? null : end;
-  }
-  if (startTime && endTime && endTime <= startTime) throw new Error('End time must be after start time.');
-  if (start !== undefined) patch.default_start_time = start;
-  if (end !== undefined) patch.default_end_time = end;
 
   if (Object.keys(patch).length === 0) return;
   await writeOrganization(who.studioId, who.personId, patch, 'configuration_updated');

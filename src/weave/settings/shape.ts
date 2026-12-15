@@ -1,4 +1,6 @@
-import type { EmploymentStatus, SystemRole } from '@/weave/team/shape';
+import { sayWorkingDays, type EmploymentStatus, type StudioDayHours, type SystemRole } from '@/weave/team/shape';
+
+export type { StudioDayHours };
 
 /**
  * The organisation: weave.studios, completed.
@@ -37,10 +39,31 @@ export type Organization = {
   timezone: string | null;
   dateFormat: string | null;
   timeFormat: string | null;
-  defaultWorkingDays: number[];
-  defaultStartTime: string | null;
-  defaultEndTime: string | null;
+  /** Opening hours by weekday. A weekday with no entry is closed. */
+  openingHours: StudioDayHours[];
 };
+
+/** The studio's week of hours, grouped — "Mon–Fri 08:30–20:00 · Sat 10:00–14:00", or "Closed every day". */
+export function studioHoursSummary(hours: readonly StudioDayHours[]): string {
+  const entries = [...hours].sort((a, b) => a.day - b.day);
+  if (entries.length === 0) return 'Closed every day';
+  const parts: string[] = [];
+  let run = [entries[0]];
+  const flush = () => {
+    parts.push(`${sayWorkingDays(run.map((e) => e.day))} ${run[0].open}–${run[0].close}`);
+  };
+  for (const entry of entries.slice(1)) {
+    const last = run[run.length - 1];
+    if (entry.day === last.day + 1 && entry.open === last.open && entry.close === last.close) {
+      run.push(entry);
+    } else {
+      flush();
+      run = [entry];
+    }
+  }
+  flush();
+  return parts.join(' · ');
+}
 
 export type OrganizationLocation = {
   id: string;

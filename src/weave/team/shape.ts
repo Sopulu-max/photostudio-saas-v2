@@ -39,8 +39,10 @@ export type TeamMember = {
   suspendedAt: string | null;
   /** What they may do in the application. Independent of position. */
   systemRole: SystemRole;
-  workScheduleId: string | null;
-  workScheduleName: string | null;
+  /** ISO weekdays 1 (Mon) .. 7 (Sun) this member works, entered on their own form. Null = no pattern recorded. */
+  workingDays: number[] | null;
+  /** The member's week as a pattern — "Mon–Fri · 08:00–17:00" — or null when none is recorded. */
+  schedulePattern: string | null;
 };
 
 /** How somebody is engaged. The studio's words for kinds of work, not pay bands. */
@@ -236,17 +238,50 @@ export function sayLeaving(member: TeamMember): string | null {
 
 /* ---- Work schedules and attendance --------------------------------------- */
 
-export type WorkSchedule = {
-  id: string;
-  name: string;
-  /** ISO weekdays: 1 = Monday .. 7 = Sunday. */
-  days: number[];
-  /** Local clock times, "HH:MM". */
-  startTime: string;
-  endTime: string;
-  graceMinutes: number;
-  status: OrgStatus;
+/** One weekday the studio opens: local clock times, "HH:MM". A weekday with no entry is closed. */
+export type StudioDayHours = {
+  /** ISO weekday: 1 = Monday .. 7 = Sunday. */
+  day: number;
+  open: string;
+  close: string;
 };
+
+/**
+ * One member's working week, resolved day by day: the days they work,
+ * carrying the studio's hours for each of those days. Recorded on the
+ * person — there is no separate schedule to assign, because the only
+ * question a schedule ever answered was per-person. A worked day the
+ * studio is closed on simply has no hours here, and reads as off.
+ */
+export type WorkingWeek = {
+  byDay: Partial<Record<number, { startTime: string; endTime: string }>>;
+};
+
+/** Minutes past opening before a check-in reads as late, everywhere. */
+export const WORKING_WEEK_GRACE_MINUTES = 15;
+
+/** A member's ticked days, dressed in the studio's hours for those days. Null until a member records any days. */
+export function workingWeek(
+  days: readonly number[] | null,
+  studioHours: readonly StudioDayHours[],
+): WorkingWeek | null {
+  if (!days || days.length === 0) return null;
+  const byDay: WorkingWeek['byDay'] = {};
+  for (const entry of studioHours) {
+    if (days.includes(entry.day)) {
+      byDay[entry.day] = { startTime: entry.open, endTime: entry.close };
+    }
+  }
+  return { byDay };
+}
+
+/** The hours a working week carries on one date, if it works that day at an open studio. */
+export function hoursOn(
+  week: WorkingWeek,
+  date: string,
+): { startTime: string; endTime: string } | null {
+  return week.byDay[weekdayOf(date)] ?? null;
+}
 
 export type AttendanceStatus = 'present' | 'late' | 'half-day' | 'on-leave' | 'absent';
 
@@ -265,6 +300,7 @@ export type DayStanding =
   | AttendanceStatus
   | 'not-checked-in'
   | 'off'
+  | 'no-schedule'
   | 'suspended';
 
 export const DAY_STANDINGS: { value: DayStanding; label: string }[] = [
@@ -275,6 +311,7 @@ export const DAY_STANDINGS: { value: DayStanding; label: string }[] = [
   { value: 'on-leave', label: 'On leave' },
   { value: 'not-checked-in', label: 'Not checked in' },
   { value: 'off', label: 'Off' },
+  { value: 'no-schedule', label: 'No schedule' },
   { value: 'suspended', label: 'Suspended' },
 ];
 
@@ -292,23 +329,87 @@ export function minutesOf(clock: string): number {
   return (h ?? 0) * 60 + (m ?? 0);
 }
 
-export function isWorkingDay(schedule: WorkSchedule | null, date: string): boolean {
-  return schedule !== null && schedule.days.includes(weekdayOf(date));
+export function isWorkingDay(week: WorkingWeek | null, date: string): boolean {
+  return week !== null && hoursOn(week, date) !== null;
+}
+
+const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/**
+ * A schedule's working days as the studio would say them: runs compressed
+ * ("Mon–Fri"), single days named ("Sat"), leftovers listed ("Mon, Tue, Thu").
+ */
+export function sayWorkingDays(days: readonly number[]): string {
+  const sorted = [...new Set(days)].filter((d) => Number.isInteger(d) && d >= 1 && d <= 7).sort((a, b) => a - b);
+  if (sorted.length === 0) return 'No working days';
+  if (sorted.length === 7) return 'Every day';
+  const parts: string[] = [];
+  let runStart = sorted[0];
+  let prev = sorted[0];
+  const flush = () => {
+    parts.push(runStart === prev
+      ? DAY_SHORT[runStart - 1]
+      : `${DAY_SHORT[runStart - 1]}–${DAY_SHORT[prev - 1]}`);
+  };
+  for (const day of sorted.slice(1)) {
+    if (day === prev + 1) {
+      prev = day;
+    } else {
+      flush();
+      runStart = day;
+      prev = day;
+    }
+  }
+  flush();
+  return parts.join(', ');
+}
+
+/**
+ * A member's week as a pattern with its hours — "Mon–Fri 08:30–20:00 · Sat 10:00–14:00" —
+ * grouping consecutive days that share hours. Null when no week is recorded;
+ * "Studio closed" when the member's days all fall on closed days.
+ */
+export function saySchedule(week: WorkingWeek | null): string | null {
+  if (!week) return null;
+  const entries = Object.entries(week.byDay)
+    .map(([day, hours]) => ({ day: Number(day), ...hours }))
+    .filter((e) => e.startTime && e.endTime)
+    .sort((a, b) => a.day - b.day);
+  if (entries.length === 0) return 'Studio closed';
+  const parts: string[] = [];
+  let run = [entries[0]];
+  const flush = () => {
+    parts.push(`${sayWorkingDays(run.map((e) => e.day))} ${run[0].startTime}–${run[0].endTime}`);
+  };
+  for (const entry of entries.slice(1)) {
+    const last = run[run.length - 1];
+    if (entry.day === last.day + 1 && entry.startTime === last.startTime && entry.endTime === last.endTime) {
+      run.push(entry);
+    } else {
+      flush();
+      run = [entry];
+    }
+  }
+  flush();
+  return parts.join(' · ');
 }
 
 /**
  * What a day stands as, derived the same way everywhere it is read.
  *
  * A recording wins (its present/late was derived when it was written, from
- * the schedule then in force). Otherwise: a non-working day is off, never
- * absent; a working day in the past is absent; today becomes absent only
+ * the schedule then in force). Otherwise: no schedule at all is its own
+ * honest standing — "no schedule" is a roster nobody has written yet, not
+ * a day off, and calling it off would hide the gap; a non-working day is
+ * off, never absent; a working day in the past is absent; today becomes
+ * absent only
  * once the start plus grace has passed — before that the honest reading is
  * not checked in yet, not absent. Suspension outranks derivation: a
  * suspended employee is not expected, recorded or not, unless a record
  * somehow exists, in which case the record stands.
  */
 export function deriveDayStanding(input: {
-  schedule: WorkSchedule | null;
+  week: WorkingWeek | null;
   date: string;
   today: string;
   nowMinutes: number;
@@ -317,10 +418,12 @@ export function deriveDayStanding(input: {
 }): DayStanding {
   if (input.recordStatus) return input.recordStatus;
   if (input.suspended) return 'suspended';
-  if (!isWorkingDay(input.schedule, input.date)) return 'off';
+  if (!input.week) return 'no-schedule';
+  const hours = hoursOn(input.week, input.date);
+  if (!hours) return 'off';
   if (input.date < input.today) return 'absent';
-  if (input.date === input.today && input.schedule) {
-    return input.nowMinutes > minutesOf(input.schedule.startTime) + input.schedule.graceMinutes
+  if (input.date === input.today) {
+    return input.nowMinutes > minutesOf(hours.startTime) + WORKING_WEEK_GRACE_MINUTES
       ? 'absent'
       : 'not-checked-in';
   }
@@ -346,7 +449,7 @@ export type MonthlySummary = {
  * (today, before grace expires) is simply not counted yet.
  */
 export function monthlySummary(input: {
-  schedule: WorkSchedule | null;
+  week: WorkingWeek | null;
   records: { date: string; status: AttendanceStatus }[];
   month: string;
   employedFrom: string;
@@ -357,7 +460,7 @@ export function monthlySummary(input: {
   const summary: MonthlySummary = {
     present: 0, late: 0, absent: 0, halfDay: 0, onLeave: 0, recordedWorkingDays: 0,
   };
-  if (!input.schedule) return summary;
+  if (!input.week) return summary;
 
   const byDate = new Map(input.records.map((r) => [r.date, r.status]));
   const [year, month] = input.month.split('-').map(Number);
@@ -368,10 +471,10 @@ export function monthlySummary(input: {
     if (date < input.employedFrom) continue;
     if (input.employedTo && date > input.employedTo) continue;
     if (date > input.today) continue;
-    if (!isWorkingDay(input.schedule, date)) continue;
+    if (!isWorkingDay(input.week, date)) continue;
     summary.recordedWorkingDays += 1;
     const standing = deriveDayStanding({
-      schedule: input.schedule,
+      week: input.week,
       date,
       today: input.today,
       nowMinutes: 0,

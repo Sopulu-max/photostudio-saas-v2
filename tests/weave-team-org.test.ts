@@ -6,7 +6,7 @@ import {
   positions, readMember, setDepartmentStatus, setEmploymentStatus, team,
 } from '@/weave/team/actions';
 import {
-  attendanceForDate, attendanceHistory, createWorkSchedule, recordManual,
+  attendanceForDate, attendanceHistory, recordManual,
 } from '@/weave/team/attendance';
 
 vi.hoisted(async () => {
@@ -69,10 +69,10 @@ it('organises employees into departments and positions, and records attendance w
   await expect(setDepartmentStatus({ id: departmentId, status: 'inactive' }))
     .rejects.toThrow('still assigned');
 
-  const schedule = await createWorkSchedule({
-    name: 'Studio hours', days: [1, 2, 3, 4, 5], startTime: '08:00', endTime: '17:00', graceMinutes: 15,
+  await amendMember({
+    personId: employeeId,
+    workingDays: [1, 2, 3, 4, 5],
   });
-  await amendMember({ personId: employeeId, workScheduleId: schedule.id });
 
   // A manual recording for a past Monday, late against the schedule grace.
   await recordManual({
