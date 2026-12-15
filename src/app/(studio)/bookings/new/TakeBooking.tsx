@@ -6,7 +6,7 @@ import { useRef, useState, useTransition, type FormEvent } from 'react';
 import { BookingIntakeFields } from '@/components/BookingIntakeFields';
 import { PickPackage } from '@/components/PickPackage';
 import { InvoiceFields } from '@/components/InvoiceFields';
-import { SuggestedText } from '@/components/SuggestedText';
+import { BookingOccasionFields, blankOccasion, writtenOccasions } from '@/components/BookingOccasionFields';
 import { createBooking } from '@/weave/bookings/actions';
 import type { Mate } from '@/weave/crew/actions';
 import type { ClientMatch } from '@/weave/clients/shape';
@@ -69,8 +69,7 @@ export function TakeBooking({
   const [clientName, setClientName] = useState('');
   const [clientEmail, setClientEmail] = useState('');
   const [clientPhone, setClientPhone] = useState('');
-  const [occasion, setOccasion] = useState('');
-  const [occasionOn, setOccasionOn] = useState('');
+  const [occasionRows, setOccasionRows] = useState([blankOccasion()]);
   const [on, setOn] = useState(day);
   const [at, setAt] = useState('');
   const [deliveryDate, setDeliveryDate] = useState('');
@@ -152,8 +151,7 @@ export function TakeBooking({
           clientName,
           clientEmail: clientEmail || null,
           clientPhone: clientPhone || null,
-          occasion: occasion || null,
-          occasionOn: occasionOn || null,
+          occasions: writtenOccasions(occasionRows),
           on: on || null,
           at: at || null,
           deliveryDate: deliveryDate || null,
@@ -320,23 +318,11 @@ export function TakeBooking({
           </section>
 
           <section className="q-stack">
-            <SuggestedText
-              label="Occasion" placeholder="Search or enter an occasion" suggestions={occasions}
-              value={occasion} disabled={working}
-              onChange={(next) => { setOccasion(next); setProblem(null); }}
+            <BookingOccasionFields
+              value={occasionRows} suggestions={occasions} disabled={working}
+              hint="The day the occasion falls on. Not the day the studio works, which is above — they differ for a pre-wedding session."
+              onChange={(next) => { setOccasionRows(next); setProblem(null); }}
             />
-
-            <label className="q-auth-field">
-              <span className="q-label">Occasion date</span>
-              <input
-                className="q-input" type="date" value={occasionOn} disabled={working}
-                onChange={(e) => { setOccasionOn(e.target.value); setProblem(null); }}
-              />
-              <span className="q-auth-hint">
-                The day the occasion falls on. Not the day the studio works, which
-                is above — they differ for a pre-wedding session.
-              </span>
-            </label>
 
             {activeForm.askDetails && (
               <label className="q-auth-field" key={activeForm.id}>

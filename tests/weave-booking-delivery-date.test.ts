@@ -53,7 +53,7 @@ it('a booking carries the day its work is promised, everywhere a date is read', 
   const bookingId = randomUUID();
   expect(await createBooking({
     bookingId, clientName: 'Delivery Client', clientPhone: '+2348012345678',
-    occasion: 'Wedding', on: '2026-12-20', deliveryDate: '2026-12-30',
+    occasions: [{ occasion: 'Wedding', occasionOn: null }], on: '2026-12-20', deliveryDate: '2026-12-30',
   })).toEqual({ id: bookingId });
   expect((await readBooking(bookingId))?.deliveryDate).toBe('2026-12-30');
   expect((await bookingsHeld()).find((b) => b.id === bookingId)?.deliveryDate).toBe('2026-12-30');

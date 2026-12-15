@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
-import type { BookingStage } from '@/weave/bookings/shape';
+import { occasionRowsFor } from '@/weave/bookings/actions';
+import { occasionWords, type BookingStage } from '@/weave/bookings/shape';
 import {
   canManagePeople, EMPLOYMENT_TYPES, saySchedule, SYSTEM_ROLES, workingWeek,
   type Department, type EmploymentType, type Position, type StudioDayHours, type SystemRole, type TeamMember,
@@ -538,7 +539,7 @@ export async function workOf(personId: string): Promise<TheirWork[]> {
   if (!who) return [];
 
   const { data, error } = await db.from('crew')
-    .select('booking:bookings(id, occasion, scheduled_for, at, stage, client:people(name))')
+    .select('booking:bookings(id, scheduled_for, at, stage, client:people(name))')
     .eq('studio_id', who.studioId)
     .eq('person_id', personId);
 
@@ -547,17 +548,23 @@ export async function workOf(personId: string): Promise<TheirWork[]> {
     return [];
   }
 
-  return ((data ?? []) as unknown as {
+  const crewRows = (data ?? []) as unknown as {
     booking: {
-      id: string; occasion: string | null;
+      id: string;
       scheduled_for: string | null; at: string | null; stage: BookingStage;
       client: { name: string } | null;
     } | null;
-  }[])
+  }[];
+  const occasionsByBooking = await occasionRowsFor(
+    who.studioId,
+    crewRows.flatMap((row) => row.booking ? [row.booking.id] : []),
+  );
+
+  return crewRows
     .flatMap((row) => (row.booking ? [{
       bookingId: row.booking.id,
       clientName: row.booking.client?.name ?? null,
-      occasion: row.booking.occasion,
+      occasion: occasionWords(occasionsByBooking.get(row.booking.id) ?? []),
       on: row.booking.scheduled_for,
       at: row.booking.at,
       stage: row.booking.stage,

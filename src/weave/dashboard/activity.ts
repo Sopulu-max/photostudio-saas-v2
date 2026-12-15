@@ -1,5 +1,7 @@
 'use server';
 
+import { occasionRowsFor } from '@/weave/bookings/actions';
+import { occasionWords } from '@/weave/bookings/shape';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
 
@@ -48,7 +50,7 @@ type EventRow = {
 };
 type Named = { id: string; name: string | null };
 type BookingRecord = {
-  id: string; occasion: string | null; client: Named | null; accepted_at: string | null; declined_at: string | null;
+  id: string; client: Named | null; accepted_at: string | null; declined_at: string | null;
   requester_name: string | null;
 };
 type BookingHistory = BookingRecord & { requested_at: string | null };
@@ -74,10 +76,10 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
       db.from('automation_sends').select('id, sent_at, person:people(name), gallery:galleries(name)')
         .eq('studio_id', studio).eq('person.studio_id', studio).eq('gallery.studio_id', studio)
         .not('sent_at', 'is', null).order('sent_at', { ascending: false }).limit(limit).throwOnError(),
-      db.from('bookings').select('id, occasion, accepted_at, declined_at, requested_at, requester_name, client:people(id, name)')
+      db.from('bookings').select('id, accepted_at, declined_at, requested_at, requester_name, client:people(id, name)')
         .eq('studio_id', studio).eq('client.studio_id', studio)
         .order('created_at', { ascending: false }).order('id').limit(limit).throwOnError(),
-      db.from('galleries').select('id, name, created_at, shared_at, booking_id, booking:bookings(occasion)')
+      db.from('galleries').select('id, name, created_at, shared_at, booking_id, booking:bookings(id)')
         .eq('studio_id', studio).eq('booking.studio_id', studio)
         .order('updated_at', { ascending: false }).order('id').limit(limit).throwOnError(),
     ]);
@@ -91,9 +93,9 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
     const invoiceIds = [...new Set(rows.flatMap(({ payload }) => typeof payload?.invoice === 'string' ? [payload.invoice] : []))];
 
     const [bookings, galleries, orders, people, invoices] = await Promise.all([
-      bookingIds.length ? db.from('bookings').select('id, occasion, accepted_at, declined_at, requester_name, client:people(id, name)')
+      bookingIds.length ? db.from('bookings').select('id, accepted_at, declined_at, requester_name, client:people(id, name)')
         .eq('studio_id', studio).eq('client.studio_id', studio).in('id', bookingIds).throwOnError() : null,
-      galleryIds.length ? db.from('galleries').select('id, name, booking_id, booking:bookings(occasion)')
+      galleryIds.length ? db.from('galleries').select('id, name, booking_id, booking:bookings(id)')
         .eq('booking.studio_id', studio)
         .eq('studio_id', studio).in('id', galleryIds).throwOnError() : null,
       orderIds.length ? db.from('orders').select('id, person:people(name), gallery:galleries(id, name)')
@@ -106,8 +108,18 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
     ]);
     const bookingRecords = new Map(((bookings?.data ?? []) as unknown as BookingRecord[]).map((booking) => [booking.id, booking]));
     const galleryRecords = new Map(((galleries?.data ?? []) as unknown as {
-      id: string; name: string; booking_id: string | null; booking: { occasion: string | null } | null;
+      id: string; name: string; booking_id: string | null; booking: { id: string } | null;
     }[]).map((gallery) => [gallery.id, gallery]));
+    const occasionBookingIds = [...new Set([
+      ...bookingIds,
+      ...[...galleryRecords.values()].flatMap((gallery) => gallery.booking_id ? [gallery.booking_id] : []),
+      ...((recentBookings.data ?? []) as unknown as { id: string }[]).map((booking) => booking.id),
+      ...((recentGalleries.data ?? []) as unknown as { booking_id: string | null }[])
+        .flatMap((gallery) => gallery.booking_id ? [gallery.booking_id] : []),
+    ])];
+    const occasionsByBooking = await occasionRowsFor(studio, occasionBookingIds);
+    const occasionWordOf = (bookingId: string | null | undefined): string | null =>
+      bookingId ? occasionWords(occasionsByBooking.get(bookingId) ?? []) : null;
     const orderRecords = new Map(((orders?.data ?? []) as unknown as {
       id: string; person: Named | null; gallery: Named | null;
     }[]).map((order) => [order.id, order]));
@@ -121,7 +133,7 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
       const invoice = invoiceById.get(row.payload?.invoice);
       const booking = bookingRecords.get(subjectId);
       const requestName = row.action === 'requested' ? booking?.requester_name : null;
-      const bookingName = booking && ([requestName ?? booking.client?.name ?? booking.requester_name, booking.occasion]
+      const bookingName = booking && ([requestName ?? booking.client?.name ?? booking.requester_name, occasionWordOf(booking.id)]
         .filter(Boolean).join(' · ') || 'Booking');
       const pending = booking && !booking.accepted_at && !booking.declined_at;
       const gallery = galleryRecords.get(subjectId);
@@ -137,7 +149,7 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
         },
         gallery: {
           subject: gallery?.name, href: `/galleries/${subjectId}${action.includes('submitted') || row.action === 'album_commented' ? '?panel=activity' : ''}`,
-          related: gallery?.booking && gallery.booking_id ? { label: gallery.booking.occasion ?? 'Booking', href: `/bookings/${gallery.booking_id}` } : undefined,
+          related: gallery?.booking && gallery.booking_id ? { label: occasionWordOf(gallery.booking_id) ?? 'Booking', href: `/bookings/${gallery.booking_id}` } : undefined,
         },
         order: {
           subject: order && (order.person?.name ?? 'Gallery order'), href: `/orders#order-${subjectId}`,
@@ -161,7 +173,7 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
         || (action === 'accepted' && logged.has(`booking:${booking.id}:started`))) continue;
       activity.push({
         id: `booking-${booking.id}`, area: 'Bookings', action: sources.booking[action][1],
-        subject: [booking.client?.name ?? booking.requester_name, booking.occasion].filter(Boolean).join(' · ') || 'Booking',
+        subject: [booking.client?.name ?? booking.requester_name, occasionWordOf(booking.id)].filter(Boolean).join(' · ') || 'Booking',
         actor: null, source: 'Booking record timestamp', at,
         href: action === 'requested' ? `/bookings/requests#request-${booking.id}` : `/bookings/${booking.id}`,
         related: booking.client ? { label: booking.client.name ?? 'Client', href: `/clients/${booking.client.id}` } : undefined,
@@ -169,7 +181,7 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
     }
     for (const gallery of (recentGalleries.data ?? []) as unknown as {
       id: string; name: string; created_at: string; shared_at: string | null;
-      booking_id: string | null; booking: { occasion: string | null } | null;
+      booking_id: string | null; booking: { id: string } | null;
     }[]) {
       const action = gallery.shared_at ? 'shared' : 'made';
       if (logged.has(`gallery:${gallery.id}:${action}`)
@@ -178,7 +190,7 @@ export async function recentStudioActivity(): Promise<StudioActivity[] | null> {
         id: `gallery-${gallery.id}`, area: 'Galleries', action: sources.gallery[action][1], subject: gallery.name,
         actor: null, source: 'Gallery record timestamp', at: gallery.shared_at ?? gallery.created_at,
         href: `/galleries/${gallery.id}`, related: gallery.booking && gallery.booking_id
-          ? { label: gallery.booking.occasion ?? 'Booking', href: `/bookings/${gallery.booking_id}` } : undefined,
+          ? { label: occasionWordOf(gallery.booking_id) ?? 'Booking', href: `/bookings/${gallery.booking_id}` } : undefined,
       });
     }
 

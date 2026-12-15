@@ -43,7 +43,7 @@ it('a client’s details can be corrected from their own page — and only a cli
     studio_id: studio.id, name: 'Adaeze Okafor', email: 'ada@old.example.com', phone: '08010000001',
   }).select('id').single().throwOnError();
   await db.from('bookings').insert({
-    studio_id: studio.id, client_id: client.id, accepted_at: '2026-12-01T00:00:00Z', occasion: 'Wedding',
+    studio_id: studio.id, client_id: client.id, accepted_at: '2026-12-01T00:00:00Z',
   }).throwOnError();
 
   expect(await readClient(client.id)).toMatchObject({ name: 'Adaeze Okafor', phone: '08010000001' });

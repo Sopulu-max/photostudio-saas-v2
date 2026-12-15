@@ -648,6 +648,12 @@ a { color: inherit; }
 .q-bookform-document-header .q-page-title { font-size: clamp(1.75rem, 3vw, 2.55rem); }
 .q-booking-intake-fields { display: grid; gap: 14px; }
 .q-booking-intake-fields .q-label { font-size: .75rem; font-family: var(--font-sans); letter-spacing: normal; color: var(--ink); }
+.q-occasion-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 14px; align-items: start; }
+.q-occasion-remove { margin-top: 26px; white-space: nowrap; }
+@media (max-width: 40em) {
+  .q-occasion-row { grid-template-columns: minmax(0, 1fr); }
+  .q-occasion-remove { margin-top: 0; justify-self: start; }
+}
 .q-bookform-optional { margin-inline-start: 6px; color: var(--ink-dim); font-size: .72rem; }
 .q-bookform-preview .q-bookform-document > button { margin-top: 18px; }
 .q-bookform-package-preview { margin-top: 18px; }

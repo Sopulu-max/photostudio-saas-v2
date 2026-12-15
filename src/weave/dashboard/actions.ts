@@ -7,7 +7,8 @@ import type {
   Dashboard, DeadlineGallery, GalleryDeadline, NotHandedOver, NotSent,
   ScheduledShoot, ShortOfPromise, UnansweredRequest,
 } from './shape';
-import type { Turn } from '@/weave/bookings/shape';
+import { occasionRowsFor } from '@/weave/bookings/actions';
+import { occasionWords, type Turn } from '@/weave/bookings/shape';
 
 type DatedGallery = { id: string; booking_id: string | null; name: string };
 type DashboardOrder = { id: string; clientName: string | null; placedAt: string };
@@ -36,7 +37,7 @@ export async function theDashboard(): Promise<(Dashboard & { unpaidOrders: Dashb
       .order('requested_at', { ascending: true }),
 
     db.from('bookings')
-      .select('id, occasion, client:people(name)')
+      .select('id, client:people(name)')
       .eq('studio_id', studio)
       .not('accepted_at', 'is', null)
       .is('scheduled_for', null)
@@ -87,9 +88,15 @@ export async function theDashboard(): Promise<(Dashboard & { unpaidOrders: Dashb
     clientName: row.requester_name ?? row.client?.name ?? null,
   }));
 
-  const unscheduled = ((withoutDate.data ?? []) as unknown as {
-    id: string; occasion: string | null; client: { name: string } | null;
-  }[]).map((row) => ({ id: row.id, occasion: row.occasion, clientName: row.client?.name ?? null }));
+  const unscheduledRows = (withoutDate.data ?? []) as unknown as {
+    id: string; client: { name: string } | null;
+  }[];
+  const unscheduledOccasions = await occasionRowsFor(studio, unscheduledRows.map((row) => row.id));
+  const unscheduled = unscheduledRows.map((row) => ({
+    id: row.id,
+    occasion: occasionWords(unscheduledOccasions.get(row.id) ?? []),
+    clientName: row.client?.name ?? null,
+  }));
 
   /*
    * One line per GALLERY. A booking with two galleries, one shared and one
@@ -139,7 +146,7 @@ export async function upcomingShoots(today: string): Promise<ScheduledShoot[] | 
   if (!who) return null;
 
   const { data, error } = await db.from('bookings')
-    .select('id, scheduled_for, at, occasion, turn, client:people(name), crew:crew(person:people(name))')
+    .select('id, scheduled_for, at, turn, client:people(name), crew:crew(person:people(name))')
     .eq('studio_id', who.studioId)
     .not('accepted_at', 'is', null)
     .gte('scheduled_for', today)
@@ -153,14 +160,17 @@ export async function upcomingShoots(today: string): Promise<ScheduledShoot[] | 
     return null;
   }
 
-  return (data as unknown as {
-    id: string; scheduled_for: string; at: string | null; occasion: string | null; turn: Turn;
+  const shootRows = data as unknown as {
+    id: string; scheduled_for: string; at: string | null; turn: Turn;
     client: { name: string } | null; crew: { person: { name: string } | null }[];
-  }[]).map((row) => ({
+  }[];
+  const shootOccasions = await occasionRowsFor(who.studioId, shootRows.map((row) => row.id));
+
+  return shootRows.map((row) => ({
     id: row.id,
     on: row.scheduled_for,
     at: row.at,
-    occasion: row.occasion,
+    occasion: occasionWords(shootOccasions.get(row.id) ?? []),
     clientName: row.client?.name ?? null,
     crew: row.crew.flatMap(({ person }) => person ? [person.name] : []),
     needsCrew: row.turn !== 'done' && row.crew.length === 0,

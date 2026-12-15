@@ -20,12 +20,12 @@ function withHistory(defaults: string[], history: (string | null)[]): string[] {
 }
 
 export async function occasionSuggestions(studioId: string): Promise<string[]> {
-  const { data, error } = await db.from('bookings')
+  const { data, error } = await db.from('booking_occasions')
     .select('occasion')
     .eq('studio_id', studioId)
     .not('occasion', 'is', null)
-    .order('updated_at', { ascending: false })
-    .order('id')
+    .order('created_at', { ascending: false })
+    .order('position', { ascending: true })
     .limit(HISTORY_LIMIT);
 
   if (error) console.error('Could not read recent occasions:', error.code);

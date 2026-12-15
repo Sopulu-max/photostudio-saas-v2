@@ -9,7 +9,7 @@ import { invoiceFrom, paymentFrom } from '@/weave/payments/forms';
 import { INVOICE_TOKEN } from '@/weave/payments/shape';
 import { BOOKING_FORM_ID, type BookingFormField, type BookingFormSubmission } from './formShape';
 import { captureBookingFormResponse } from './formValidation';
-import { BOOKING_STAGES, type BookingListEntry, type BookingStage, type PackageAnswer, type PackageQuantity, type Turn } from './shape';
+import { BOOKING_STAGES, MAX_BOOKING_OCCASIONS, type BookingListEntry, type BookingOccasion, type BookingStage, type PackageAnswer, type PackageQuantity, type Turn } from './shape';
 import { packageWriteLines } from './packageSelection';
 
 /** A YYYY-MM-DD day that exists on a calendar (2026-02-30 does not). */
@@ -17,6 +17,54 @@ function validDay(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const day = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(day.valueOf()) && day.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * The occasions as they will be written: entered order kept, blank rows
+ * dropped, words trimmed as they always were on a booking. A row with a
+ * word only, or a day only, is kept — both are real states.
+ */
+function normaliseOccasions(input: readonly BookingOccasion[] | undefined): BookingOccasion[] {
+  const rows = (input ?? []).flatMap(({ occasion, occasionOn }) => {
+    const word = occasion?.trim() || null;
+    const day = occasionOn?.trim() || null;
+    return word || day ? [{ occasion: word, occasionOn: day }] : [];
+  });
+  if (rows.length > MAX_BOOKING_OCCASIONS) {
+    throw new Error(`A booking can have up to ${MAX_BOOKING_OCCASIONS} occasions.`);
+  }
+  for (const { occasionOn } of rows) {
+    if (occasionOn && !validDay(occasionOn)) throw new Error('Enter a valid occasion date.');
+  }
+  return rows;
+}
+
+/**
+ * Occasions by booking, in entered order, for readings that name occasions
+ * without drawing the booking. Scoped to the studio; booking ids outside it
+ * simply never appear.
+ */
+export async function occasionRowsFor(
+  studioId: string, bookingIds?: string[],
+): Promise<Map<string, BookingOccasion[]>> {
+  const byBooking = new Map<string, BookingOccasion[]>();
+  if (bookingIds && bookingIds.length === 0) return byBooking;
+  let query = db.from('booking_occasions')
+    .select('booking_id, occasion, occasion_on')
+    .eq('studio_id', studioId)
+    .order('position', { ascending: true });
+  if (bookingIds) query = query.in('booking_id', bookingIds);
+  const { data, error } = await query;
+  if (error) {
+    console.error('Could not read booking occasions:', error.code);
+    return byBooking;
+  }
+  for (const row of (data ?? []) as unknown as { booking_id: string; occasion: string | null; occasion_on: string | null }[]) {
+    const list = byBooking.get(row.booking_id) ?? [];
+    list.push({ occasion: row.occasion, occasionOn: row.occasion_on });
+    byBooking.set(row.booking_id, list);
+  }
+  return byBooking;
 }
 
 /**
@@ -44,9 +92,9 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
    * either sit in these four columns would misreport the day's load, which is
    * the one thing this board exists not to do.
    */
-  const [{ data, error }, links, domainRows, categoryRows] = await Promise.all([
+  const [{ data, error }, links, domainRows, categoryRows, occasionRows] = await Promise.all([
     db.from('bookings')
-      .select('id, wants, turn, stage, occasion, occasion_on, scheduled_for, at, created_at, service_category_id, delivery_date, client:people(name, avatar_path)')
+      .select('id, wants, turn, stage, scheduled_for, at, created_at, service_category_id, delivery_date, client:people(name, avatar_path)')
       .eq('studio_id', who.studioId)
       .eq('client.studio_id', who.studioId)
       .not('accepted_at', 'is', null)
@@ -54,16 +102,17 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
     db.from('booking_domains').select('booking_id, domain_id').eq('studio_id', who.studioId),
     db.from('service_domains').select('id, name').eq('studio_id', who.studioId),
     db.from('service_categories').select('id, name').eq('studio_id', who.studioId),
+    db.from('booking_occasions').select('booking_id, occasion, occasion_on')
+      .eq('studio_id', who.studioId).order('position', { ascending: true }),
   ]);
 
-  if (error) {
-    console.error('Failed to read the board:', error);
+  if (error || occasionRows.error) {
+    console.error('Failed to read the board:', error ?? occasionRows.error);
     throw new Error('Could not read the board');
   }
 
   const rows = (data ?? []) as unknown as {
     id: string; wants: string | null; turn: Turn; stage: BookingStage;
-    occasion: string | null; occasion_on: string | null;
     scheduled_for: string | null; at: string | null; created_at: string;
     service_category_id: string | null; delivery_date: string | null;
     client: { name: string; avatar_path: string | null } | null;
@@ -81,6 +130,12 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
     list.push(link.domain_id);
     domainsByBooking.set(link.booking_id, list);
   }
+  const occasionsByBooking = new Map<string, BookingOccasion[]>();
+  for (const row of (occasionRows.data ?? []) as unknown as { booking_id: string; occasion: string | null; occasion_on: string | null }[]) {
+    const list = occasionsByBooking.get(row.booking_id) ?? [];
+    list.push({ occasion: row.occasion, occasionOn: row.occasion_on });
+    occasionsByBooking.set(row.booking_id, list);
+  }
 
   const faces = includeAvatars ? await avatarUrls(who.studioId, rows.map((row) => row.client?.avatar_path ?? null)) : null;
   const cards = rows.map((r) => {
@@ -92,8 +147,7 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
       avatarUrl: faces?.get(r.client?.avatar_path ?? '') ?? null,
       turn: r.turn,
       stage: r.stage,
-      occasion: r.occasion,
-      occasionOn: r.occasion_on,
+      occasions: occasionsByBooking.get(r.id) ?? [],
       on: r.scheduled_for,
       at: r.at,
       createdAt: r.created_at,
@@ -140,19 +194,19 @@ export async function createBooking(input: {
   clientPhone?: string | null;
   wants?: string;
   /**
-   * What the booking is for, in the studio's own words, and the day the
-   * occasion itself falls on.
+   * What the booking is for, in the studio's own words, and the day each
+   * occasion itself falls on — one entry per occasion, in entered order.
    *
-   * Free text, never a list. The system before last hardcoded birthday and
-   * wedding and this project spent a year dissolving that; nothing in the
-   * engine behaves differently for one than another, so nothing earns a kind.
+   * Free text, never a fixed list. The system before last hardcoded birthday
+   * and wedding and this project spent a year dissolving that; nothing in
+   * the engine behaves differently for one word than another, so nothing
+   * earns a kind. Several entries are several things the booking is for.
    *
-   * `occasionOn` is NOT the day the studio works — that is `on`. They come
-   * apart whenever a studio shoots a pre-wedding session, or photographs a
-   * christening the day after.
+   * An entry's `occasionOn` is NOT the day the studio works — that is `on`.
+   * They come apart whenever a studio shoots a pre-wedding session, or
+   * photographs a christening the day after.
    */
-  occasion?: string | null;
-  occasionOn?: string | null;
+  occasions?: BookingOccasion[];
   /**
    * Who from the studio is on it, and what they do if it is not on their
    * record yet. The role is written to the PERSON — it is what they are at
@@ -171,11 +225,9 @@ export async function createBooking(input: {
   /**
    * When the work happens, and at what hour if that is settled.
    *
-   * Columns on the booking. `weave.occasions` held this and was removed: a
-   * thing that happens is a property of the work, not an entity beside it.
-   * The cost of a column is that there is exactly one of them, so a booking
-   * has one dated thing and a wedding with an engagement shoot besides is two
-   * bookings.
+   * Columns on the booking: the studio does one piece of work on one day.
+   * What that work is FOR is the occasion rows above — a word and its own
+   * day each, with no time and no crew of their own.
    *
    * Both optional. "Agreed, day to be settled" is a real state and the
    * commonest one at the moment a booking is taken, and a day with no hour
@@ -213,6 +265,13 @@ export async function createBooking(input: {
 
   const deliveryDate = input.deliveryDate?.trim() || null;
   if (deliveryDate && !validDay(deliveryDate)) return { problem: 'Enter a valid delivery date.' };
+
+  let occasions: BookingOccasion[];
+  try {
+    occasions = normaliseOccasions(input.occasions);
+  } catch (failure) {
+    return { problem: failure instanceof Error ? failure.message : 'Invalid occasions.' };
+  }
 
   const id = input.bookingId;
   if (!INVOICE_TOKEN.test(id)) return { problem: 'Reload the form to start a booking.' };
@@ -288,7 +347,7 @@ export async function createBooking(input: {
       ...(clientId ? { client_id: clientId } : {}),
       client_name: name, client_email: email, client_phone: phone,
       wants: input.wants?.trim() || null, packages,
-      occasion: input.occasion?.trim() || null, occasion_on: input.occasionOn?.trim() || null,
+      occasions: occasions.map(({ occasion, occasionOn }) => ({ occasion, occasion_on: occasionOn })),
       scheduled_for: on, at, crew, delivery_date: deliveryDate,
       domain_ids: domainIds, service_category_id: serviceCategoryId,
     },
@@ -376,8 +435,8 @@ export type BookingDetail = {
   askedFor: string | null;
   turn: Turn;
   stage: BookingStage;
-  occasion: string | null;
-  occasionOn: string | null;
+  /** What the booking is for, in entered order. Empty when none recorded. */
+  occasions: BookingOccasion[];
   on: string | null;
   at: string | null;
   domainIds: string[];
@@ -393,9 +452,9 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
   const who = await whoIsAsking();
   if (!who) return null;
 
-  const [booking, log, links, domainRows, categoryRows] = await Promise.all([
+  const [booking, log, links, domainRows, categoryRows, occasionRows] = await Promise.all([
     db.from('bookings')
-      .select('id, wants, package_answers, form_submission, turn, stage, occasion, occasion_on, asked_for, scheduled_for, '
+      .select('id, wants, package_answers, form_submission, turn, stage, asked_for, scheduled_for, '
         + 'at, created_at, client_id, requester_name, service_category_id, delivery_date, client:people(name)')
       .eq('id', id)
       .eq('studio_id', who.studioId)
@@ -411,8 +470,15 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
       .eq('studio_id', who.studioId).eq('booking_id', id),
     db.from('service_domains').select('id, name').eq('studio_id', who.studioId),
     db.from('service_categories').select('id, name').eq('studio_id', who.studioId),
+    db.from('booking_occasions').select('occasion, occasion_on')
+      .eq('studio_id', who.studioId).eq('booking_id', id)
+      .order('position', { ascending: true }),
   ]);
 
+  if (occasionRows.error) {
+    console.error('Failed to read the booking occasions:', occasionRows.error);
+    throw new Error('Could not read that booking');
+  }
   if (booking.error) {
     console.error('Failed to read the booking:', booking.error);
     throw new Error('Could not read that booking');
@@ -421,7 +487,6 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
 
   const row = booking.data as unknown as {
     id: string; wants: string | null; package_answers: PackageAnswer[]; form_submission: BookingFormSubmission | null; turn: Turn; stage: BookingStage;
-    occasion: string | null; occasion_on: string | null;
     asked_for: string | null; scheduled_for: string | null; at: string | null;
     created_at: string; client_id: string | null; requester_name: string | null;
     service_category_id: string | null; delivery_date: string | null; client: { name: string } | null;
@@ -446,8 +511,8 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
     askedFor: row.asked_for,
     turn: row.turn,
     stage: row.stage,
-    occasion: row.occasion,
-    occasionOn: row.occasion_on,
+    occasions: ((occasionRows.data ?? []) as unknown as { occasion: string | null; occasion_on: string | null }[])
+      .map((o) => ({ occasion: o.occasion, occasionOn: o.occasion_on })),
     on: row.scheduled_for,
     at: row.at,
     domainIds,
@@ -480,8 +545,12 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
 export async function amendBooking(input: {
   bookingId: string;
   wants?: string | null;
-  occasion?: string | null;
-  occasionOn?: string | null;
+  /**
+   * The occasions the booking is for, replacing the recorded ones whole.
+   * Undefined leaves them as they are; an explicit list — even empty —
+   * is the new whole truth.
+   */
+  occasions?: BookingOccasion[];
   /**
    * Who from the studio is on it, and what they do if it is not on their
    * record yet. The role is written to the PERSON — it is what they are at
@@ -497,8 +566,6 @@ export async function amendBooking(input: {
 
   const patch: Record<string, string | null> = {};
   if (input.wants !== undefined) patch.wants = input.wants?.trim() || null;
-  if (input.occasion !== undefined) patch.occasion = input.occasion?.trim() || null;
-  if (input.occasionOn !== undefined) patch.occasion_on = input.occasionOn?.trim() || null;
   if (input.on !== undefined) patch.scheduled_for = input.on?.trim() || null;
   if (input.at !== undefined) patch.at = input.at?.trim() || null;
   if (input.deliveryDate !== undefined) {
@@ -506,20 +573,49 @@ export async function amendBooking(input: {
     if (deliveryDate && !validDay(deliveryDate)) throw new Error('Enter a valid delivery date.');
     patch.delivery_date = deliveryDate;
   }
-  if (Object.keys(patch).length === 0) return;
+  const occasions = input.occasions !== undefined ? normaliseOccasions(input.occasions) : undefined;
+  if (Object.keys(patch).length === 0 && occasions === undefined) return;
 
   /* The same rule the table enforces, said as a sentence. */
   if (patch.at && patch.scheduled_for === null) throw new Error('A time needs a date');
 
-  const { error } = await db
-    .from('bookings')
-    .update(patch)
-    .eq('id', input.bookingId)
-    .eq('studio_id', who.studioId);
+  if (Object.keys(patch).length > 0) {
+    const { error } = await db
+      .from('bookings')
+      .update(patch)
+      .eq('id', input.bookingId)
+      .eq('studio_id', who.studioId);
 
-  if (error) {
-    console.error('Failed to amend the booking:', error);
-    throw new Error('Could not save that');
+    if (error) {
+      console.error('Failed to amend the booking:', error);
+      throw new Error('Could not save that');
+    }
+  }
+
+  if (occasions !== undefined) {
+    const { error: cleared } = await db.from('booking_occasions')
+      .delete()
+      .eq('studio_id', who.studioId)
+      .eq('booking_id', input.bookingId);
+    if (cleared) {
+      console.error('Failed to clear the booking occasions:', cleared);
+      throw new Error('Could not save that');
+    }
+    if (occasions.length > 0) {
+      const { error: written } = await db.from('booking_occasions').insert(
+        occasions.map(({ occasion, occasionOn }, position) => ({
+          studio_id: who.studioId,
+          booking_id: input.bookingId,
+          position,
+          occasion,
+          occasion_on: occasionOn,
+        })),
+      );
+      if (written) {
+        console.error('Failed to write the booking occasions:', written);
+        throw new Error('Could not save that');
+      }
+    }
   }
 
   await db.from('events').insert({
@@ -528,13 +624,19 @@ export async function amendBooking(input: {
     subject_id: input.bookingId,
     action: 'amended',
     actor_id: who.personId,
-    payload: patch,
+    payload: {
+      ...patch,
+      ...(occasions !== undefined
+        ? { occasions: occasions.map(({ occasion, occasionOn }) => ({ occasion, occasion_on: occasionOn })) }
+        : {}),
+    },
   });
 
   revalidatePath('/');
   revalidatePath('/bookings');
   revalidatePath(`/bookings/${input.bookingId}`);
   revalidatePath('/dashboard');
+  revalidatePath('/calendar');
 }
 
 /** Set a booking's production stage directly; every stage can follow every other stage. */

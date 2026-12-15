@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import { redirect } from 'next/navigation';
 import { whoIsAsking } from '@/weave/studio';
 import { bookingsHeld } from '@/weave/bookings/actions';
-import { groupOccasions, sayHeld } from '@/weave/bookings/shape';
+import { groupOccasions, occasionWords, sayHeld } from '@/weave/bookings/shape';
 import { upcomingOccasions } from '@/weave/bookings/register';
 import { BookingList } from './BookingList';
 
@@ -39,7 +39,7 @@ export default async function BookingsPage() {
     nextDated
       ? {
           label: 'Next occasion',
-          value: nextDated.occasion?.trim() || 'No occasion given',
+          value: occasionWords(nextDated.occasions) ?? 'No occasion given',
           detail: `${nextDated.clientName ?? 'No client'} · ${shortDay.format(new Date(`${nextDated.on}T00:00:00Z`))}`,
         }
       : null,

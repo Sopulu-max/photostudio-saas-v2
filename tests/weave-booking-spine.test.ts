@@ -15,9 +15,10 @@ import WebSocket from 'ws';
  *   expected_on  a date on the booking, beside the occasions that held dates
  *
  * `expected_on` became `asked_for` — the date a client ASKED for, which is a
- * fact about the request and not a schedule. The schedule was `weave.occasions`
- * and that is gone too, so `asked_for` is now the only date a booking has and
- * it still is not a schedule.
+ * fact about the request and not a schedule. The old `weave.occasions` held a
+ * schedule (start, end, crew) and that schedule is gone; what remains in
+ * `booking_occasions` is only the studio's word and its day, properties of
+ * the booking. `asked_for` still is not a schedule.
  */
 
 const db = createClient(
@@ -95,10 +96,11 @@ describe('a booking keeps no schedule of its own', () => {
 
 describe('when a booking happens', () => {
   /*
-   * A property of the booking, not a row beside it. `weave.occasions` held
-   * this and was removed because a thing that happens belongs to the work.
-   * A column holds ONE value, which is the trade: a wedding with an
-   * engagement shoot besides is two bookings now, not one with two days.
+   * A property of the booking, not a row beside it. The old `weave.occasions`
+   * held a schedule and was removed because a thing that happens belongs to
+   * the work. A column holds ONE value, which is the trade for the WORK day:
+   * the studio works this booking on one day. What the booking is FOR is
+   * the occasion rows — a word and its own day each, with no schedule.
    */
   it('carries a day and an hour of its own', async () => {
     const { data, error } = await db.from('bookings').insert({
@@ -167,11 +169,26 @@ describe('what a booking is for', () => {
   /*
    * FREE TEXT, NEVER A LIST. The system before last hardcoded birthday and
    * wedding; nothing in this engine behaves differently for one than another,
-   * so nothing earns a fixed set of values.
+   * so nothing earns a fixed set of values. The words are rows now — one per
+   * occasion, each with its own day — and the booking row no longer carries
+   * a single word and day beside them to drift.
    */
+  it('has no single occasion word or day on the booking itself', async () => {
+    const word = await db.from('bookings').select('occasion').eq('studio_id', studioId).limit(1);
+    const day = await db.from('bookings').select('occasion_on').eq('studio_id', studioId).limit(1);
+
+    expect(word.error, 'the occasion word came back as a column').not.toBeNull();
+    expect(day.error, 'the occasion day came back as a column').not.toBeNull();
+  });
+
   it('takes the word the studio types, exactly as typed', async () => {
-    const { data, error } = await db.from('bookings').insert({
-      studio_id: studioId, client_id: personId, occasion: 'Naming Ceremony',
+    const { data: booking, error: bookingError } = await db.from('bookings').insert({
+      studio_id: studioId, client_id: personId,
+    }).select('id').single();
+    expect(bookingError).toBeNull();
+
+    const { data, error } = await db.from('booking_occasions').insert({
+      studio_id: studioId, booking_id: booking!.id, position: 0, occasion: 'Naming Ceremony',
     }).select('occasion').single();
 
     expect(error).toBeNull();
@@ -185,24 +202,43 @@ describe('what a booking is for', () => {
    * make the copy silently, which is how the last pair of dates drifted.
    */
   it('keeps the occasion day apart from the day the studio works', async () => {
-    const { data, error } = await db.from('bookings').insert({
-      studio_id: studioId, client_id: personId,
-      occasion: 'Wedding', occasion_on: '2027-06-14', scheduled_for: '2027-06-02',
-    }).select('occasion_on, scheduled_for').single();
+    const { data: booking, error: bookingError } = await db.from('bookings').insert({
+      studio_id: studioId, client_id: personId, scheduled_for: '2027-06-02',
+    }).select('id, scheduled_for').single();
+    expect(bookingError).toBeNull();
+
+    const { data, error } = await db.from('booking_occasions').insert({
+      studio_id: studioId, booking_id: booking!.id, position: 0,
+      occasion: 'Wedding', occasion_on: '2027-06-14',
+    }).select('occasion_on').single();
 
     expect(error).toBeNull();
     expect(data!.occasion_on).toBe('2027-06-14');
-    expect(data!.scheduled_for).toBe('2027-06-02');
+    expect(booking!.scheduled_for).toBe('2027-06-02');
   });
 
   it('may have an occasion with no day, and a day with no occasion', async () => {
-    const named = await db.from('bookings')
-      .insert({ studio_id: studioId, client_id: personId, occasion: 'Headshots' });
-    const dated = await db.from('bookings')
-      .insert({ studio_id: studioId, client_id: personId, occasion_on: '2027-08-01' });
+    const { data: wordOnly } = await db.from('bookings')
+      .insert({ studio_id: studioId, client_id: personId }).select('id').single();
+    const { data: dayOnly } = await db.from('bookings')
+      .insert({ studio_id: studioId, client_id: personId }).select('id').single();
+
+    const named = await db.from('booking_occasions')
+      .insert({ studio_id: studioId, booking_id: wordOnly!.id, position: 0, occasion: 'Headshots' });
+    const dated = await db.from('booking_occasions')
+      .insert({ studio_id: studioId, booking_id: dayOnly!.id, position: 0, occasion_on: '2027-08-01' });
 
     expect(named.error).toBeNull();
     expect(dated.error).toBeNull();
+  });
+
+  it('refuses an occasion carrying neither a word nor a day', async () => {
+    const { data: booking } = await db.from('bookings')
+      .insert({ studio_id: studioId, client_id: personId }).select('id').single();
+    const { error } = await db.from('booking_occasions')
+      .insert({ studio_id: studioId, booking_id: booking!.id, position: 0 });
+
+    expect(error, 'an empty occasion was accepted').not.toBeNull();
   });
 });
 

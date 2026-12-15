@@ -44,18 +44,27 @@ it('reads the schedule, delivery counts and work queue for the signed-in studio'
   const { data: crew } = await db.from('people').insert({
     studio_id: studioId, name: 'Studio Crew', joined_at: stamp,
   }).select('id').single().throwOnError();
-  const { data: bookings } = await db.from('bookings').insert([
-    { studio_id: studioId, occasion: 'Last day', scheduled_for: '2027-01-04', at: null, accepted_at: stamp },
-    { studio_id: studioId, occasion: 'Today', scheduled_for: today, at: '10:30', accepted_at: stamp },
-    { studio_id: studioId, occasion: 'Finished today', scheduled_for: today, at: '15:00', accepted_at: stamp, turn: 'done' },
-    { studio_id: studioId, occasion: 'Undated', accepted_at: stamp },
-    { studio_id: studioId, occasion: 'Finished without a date', accepted_at: stamp, turn: 'done' },
-    { studio_id: studioId, occasion: 'Outside the window', scheduled_for: '2027-01-05', accepted_at: stamp },
-    { studio_id: studioId, occasion: 'Pending', scheduled_for: today, requested_at: stamp },
-    { studio_id: otherStudioId, occasion: 'Another studio', scheduled_for: today, accepted_at: stamp },
-    { studio_id: otherStudioId, occasion: 'Another request', requested_at: stamp },
-    { studio_id: otherStudioId, occasion: 'Another undated booking', accepted_at: stamp },
-  ], { defaultToNull: false }).select('id, occasion').throwOnError();
+  const specs = [
+    { studio_id: studioId, label: 'Last day', scheduled_for: '2027-01-04', at: null, accepted_at: stamp },
+    { studio_id: studioId, label: 'Today', scheduled_for: today, at: '10:30', accepted_at: stamp },
+    { studio_id: studioId, label: 'Finished today', scheduled_for: today, at: '15:00', accepted_at: stamp, turn: 'done' },
+    { studio_id: studioId, label: 'Undated', accepted_at: stamp },
+    { studio_id: studioId, label: 'Finished without a date', accepted_at: stamp, turn: 'done' },
+    { studio_id: studioId, label: 'Outside the window', scheduled_for: '2027-01-05', accepted_at: stamp },
+    { studio_id: studioId, label: 'Pending', scheduled_for: today, requested_at: stamp },
+    { studio_id: otherStudioId, label: 'Another studio', scheduled_for: today, accepted_at: stamp },
+    { studio_id: otherStudioId, label: 'Another request', requested_at: stamp },
+    { studio_id: otherStudioId, label: 'Another undated booking', accepted_at: stamp },
+  ];
+  const { data: inserted } = await db.from('bookings')
+    .insert(specs.map((spec) => { const { label: _label, ...row } = spec; void _label; return row; }), { defaultToNull: false })
+    .select('id').throwOnError();
+  const bookings = inserted.map((row, i) => ({ id: row.id, occasion: specs[i].label, studio_id: specs[i].studio_id }));
+  await db.from('booking_occasions').insert(
+    bookings.map((booking) => ({
+      studio_id: booking.studio_id, booking_id: booking.id, position: 0, occasion: booking.occasion,
+    })),
+  ).throwOnError();
   const bookingId = bookings.find(({ occasion }) => occasion === 'Today')!.id;
   const requestId = bookings.find(({ occasion }) => occasion === 'Pending')!.id;
 
@@ -167,7 +176,7 @@ it('traces recorded payments to their invoice and calculates monthly receipts se
     studioId, personId: person.id, userId: 'test', systemRole: 'owner', studioName: 'Dashboard payments test',
   });
   const { data: booking } = await db.from('bookings').insert({
-    studio_id: studioId, occasion: 'Dashboard portrait booking', accepted_at: '2026-11-01T10:00:00Z',
+    studio_id: studioId, accepted_at: '2026-11-01T10:00:00Z',
   }).select('id').single().throwOnError();
   const scope = { p_studio_id: studioId, p_booking_id: booking.id, p_actor_id: person.id };
   await db.rpc('issue_booking_invoice', {
@@ -208,12 +217,20 @@ it('derives revenue series, period deltas, and booking stage/turn breakdowns for
     studioId, personId: person.id, userId: 'test', systemRole: 'owner', studioName: 'Dashboard overview analytics test',
   });
 
-  const { data: bookings } = await db.from('bookings').insert([
-    { studio_id: studioId, occasion: 'November portrait', accepted_at: '2026-11-05T10:00:00Z', turn: 'scheduled', stage: 'booked', scheduled_for: '2026-11-20' },
-    { studio_id: studioId, occasion: 'November edit', accepted_at: '2026-11-10T10:00:00Z', turn: 'us', stage: 'editing' },
-    { studio_id: studioId, occasion: 'Pending enquiry', requested_at: '2026-11-12T10:00:00Z', turn: 'us', stage: 'enquiry' },
-    { studio_id: otherStudioId, occasion: 'Other studio booking', accepted_at: '2026-11-05T10:00:00Z', turn: 'done', stage: 'delivered' },
-  ]).select('id, occasion').throwOnError();
+  const specs = [
+    { studio_id: studioId, label: 'November portrait', accepted_at: '2026-11-05T10:00:00Z', turn: 'scheduled', stage: 'booked', scheduled_for: '2026-11-20' },
+    { studio_id: studioId, label: 'November edit', accepted_at: '2026-11-10T10:00:00Z', turn: 'us', stage: 'editing' },
+    { studio_id: studioId, label: 'Pending enquiry', requested_at: '2026-11-12T10:00:00Z', turn: 'us', stage: 'enquiry' },
+    { studio_id: otherStudioId, label: 'Other studio booking', accepted_at: '2026-11-05T10:00:00Z', turn: 'done', stage: 'delivered' },
+  ];
+  const { data: inserted } = await db.from('bookings')
+    .insert(specs.map((spec) => { const { label: _label, ...row } = spec; void _label; return row; })).select('id').throwOnError();
+  const bookings = inserted.map((row, i) => ({ id: row.id, occasion: specs[i].label, studio_id: specs[i].studio_id }));
+  await db.from('booking_occasions').insert(
+    bookings.map((booking) => ({
+      studio_id: booking.studio_id, booking_id: booking.id, position: 0, occasion: booking.occasion,
+    })),
+  ).throwOnError();
   const mainBookingId = bookings.find((b) => b.occasion === 'November portrait')!.id;
 
   await db.rpc('issue_booking_invoice', {

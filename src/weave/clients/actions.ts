@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
-import type { BookingStage } from '@/weave/bookings/shape';
+import { occasionRowsFor } from '@/weave/bookings/actions';
+import { occasionWords, type BookingStage } from '@/weave/bookings/shape';
 import type { Client } from './shape';
 
 /**
@@ -198,7 +199,7 @@ export async function amendClient(input: {
 export type ClientWork = {
   id: string;
   wants: string | null;
-  /** The studio's own word for what the day is. */
+  /** The studio's own words for what the booking is for. */
   occasion: string | null;
   on: string | null;
   at: string | null;
@@ -212,7 +213,7 @@ export async function workFor(id: string): Promise<ClientWork[]> {
   if (!who) return [];
 
   const { data, error } = await db.from('bookings')
-    .select('id, wants, occasion, accepted_at, declined_at, requested_at, created_at, scheduled_for, at, stage')
+    .select('id, wants, accepted_at, declined_at, requested_at, created_at, scheduled_for, at, stage')
     .eq('studio_id', who.studioId)
     .eq('client_id', id)
     .order('created_at', { ascending: false });
@@ -222,15 +223,18 @@ export async function workFor(id: string): Promise<ClientWork[]> {
     return [];
   }
 
-  return ((data ?? []) as unknown as {
-    id: string; wants: string | null; occasion: string | null;
+  const rows = (data ?? []) as unknown as {
+    id: string; wants: string | null;
     accepted_at: string | null;
     declined_at: string | null; requested_at: string | null;
     scheduled_for: string | null; at: string | null; stage: BookingStage;
-  }[]).map((row) => ({
+  }[];
+  const occasionsByBooking = await occasionRowsFor(who.studioId, rows.map((row) => row.id));
+
+  return rows.map((row) => ({
     id: row.id,
     wants: row.wants,
-    occasion: row.occasion,
+    occasion: occasionWords(occasionsByBooking.get(row.id) ?? []),
     on: row.scheduled_for,
     at: row.at,
     standing: row.accepted_at ? 'agreed' : row.declined_at ? 'declined' : 'waiting',

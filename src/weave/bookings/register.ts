@@ -1,5 +1,5 @@
 import {
-  BOOKING_STAGES, groupOccasions, occasionKey, sayOccasion, sayStage, sayTurn,
+  BOOKING_STAGES, groupOccasions, occasionKeysOf, sayOccasion, sayStage, sayTurn,
   type BookingListEntry, type BookingStage, type OccasionCount, type Turn,
 } from './shape';
 
@@ -52,7 +52,7 @@ export function matchesSearch(booking: BookingListEntry, query: string): boolean
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return true;
   const haystack = [
-    booking.clientName, booking.occasion, booking.wants,
+    booking.clientName, ...booking.occasions.flatMap(({ occasion, occasionOn }) => [occasion, occasionOn]), booking.wants,
     sayStage(booking.stage), booking.stage,
     sayTurn(booking.turn), booking.turn,
     ...booking.domainNames, booking.serviceCategoryName, booking.deliveryDate,
@@ -77,7 +77,7 @@ export function filterBookings(
     if (omit !== 'schedule' && filters.schedule !== 'all' && scheduleOf(booking, today) !== filters.schedule) return false;
     if (omit !== 'stages' && filters.stages.length > 0 && !filters.stages.includes(booking.stage)) return false;
     if (omit !== 'turn' && filters.turn !== 'all' && booking.turn !== filters.turn) return false;
-    if (omit !== 'occasions' && filters.occasions.length > 0 && !filters.occasions.includes(occasionKey(booking.occasion))) return false;
+    if (omit !== 'occasions' && filters.occasions.length > 0 && !occasionKeysOf(booking.occasions).some((key) => filters.occasions.includes(key))) return false;
     if (omit !== 'domains' && filters.domains.length > 0 && !booking.domainIds.some((id) => filters.domains.includes(id))) return false;
     return matchesSearch(booking, filters.query);
   });
@@ -165,7 +165,7 @@ export function domainFacets(
 /** Facets for one counted base set: the types present, plus the absence when there is one. */
 function occasionFacetsFrom(base: BookingListEntry[], selected: string[], limit: number): OccasionCount[] {
   const typed = groupOccasions(base);
-  const none = base.filter((b) => occasionKey(b.occasion) === '').length;
+  const none = base.filter((b) => occasionKeysOf(b.occasions).includes('')).length;
   const all = none > 0
     ? [...typed, { key: '', label: 'No occasion given', count: none }].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
     : typed;
@@ -203,7 +203,7 @@ export function upcomingOccasions(
     .map((group) => ({
       label: group.label,
       count: group.count,
-      nextOn: soon.filter((b) => occasionKey(b.occasion) === group.key).map((b) => b.on!).sort()[0],
+      nextOn: soon.filter((b) => occasionKeysOf(b.occasions).includes(group.key)).map((b) => b.on!).sort()[0],
     }))
     .sort((a, b) => a.nextOn.localeCompare(b.nextOn) || b.count - a.count);
 }
@@ -344,9 +344,9 @@ export function boardColumns(bookings: BookingListEntry[], sort: RegisterSort): 
   }));
 }
 
-/** What the booking is for, with the occasion's own day when it differs from the shoot day. */
+/** What the booking is for, with each occasion's own day when it differs from the work day. */
 export function occasionText(booking: BookingListEntry): string {
-  return sayOccasion(booking.occasion, booking.occasionOn, booking.on)
+  return sayOccasion(booking.occasions, booking.on)
     ?? booking.wants ?? 'No occasion given';
 }
 

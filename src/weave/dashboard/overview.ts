@@ -1,8 +1,8 @@
 import 'server-only';
 
 import {
-  BOOKING_STAGES, groupOccasions, occasionKey,
-  type BookingStage, type Turn,
+  BOOKING_STAGES, groupOccasions, occasionKeysOf,
+  type BookingOccasion, type BookingStage, type Turn,
 } from '@/weave/bookings/shape';
 import { weave as db } from '@/weave/db';
 import { invoiceBalance } from '@/weave/payments/shape';
@@ -225,9 +225,11 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
   const activityFrom = dateAt(today, -6);
   const previousRange = previousOverviewRange(range.key, today);
 
-  const [bookings, people, galleries, selections, invoices, receipts, orders, priceLists, products, variants, packages, deliverables, automations, sends, events] = await Promise.all([
-    db.from('bookings').select('id, client_id, created_at, requested_at, accepted_at, declined_at, scheduled_for, turn, stage, occasion, crew:crew(id)')
+  const [bookings, bookingOccasions, people, galleries, selections, invoices, receipts, orders, priceLists, products, variants, packages, deliverables, automations, sends, events] = await Promise.all([
+    db.from('bookings').select('id, client_id, created_at, requested_at, accepted_at, declined_at, scheduled_for, turn, stage, crew:crew(id)')
       .eq('studio_id', studio),
+    db.from('booking_occasions').select('booking_id, occasion, occasion_on')
+      .eq('studio_id', studio).order('position', { ascending: true }),
     db.from('people').select('id, name, created_at, joined_at, left_at, position_id').eq('studio_id', studio),
     db.from('galleries').select('id, created_at, shared_at, expires_on').eq('studio_id', studio),
     db.from('gallery_collections').select('id, due_on, submitted_at, kind').eq('studio_id', studio),
@@ -247,17 +249,23 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
     db.from('events').select('id, at').eq('studio_id', studio).gte('at', `${activityFrom}T00:00:00Z`).lte('at', `${today}T23:59:59Z`),
   ]);
 
-  const reads = { bookings, people, galleries, selections, invoices, receipts, orders, priceLists, products, variants, packages, deliverables, automations, sends, events };
+  const reads = { bookings, bookingOccasions, people, galleries, selections, invoices, receipts, orders, priceLists, products, variants, packages, deliverables, automations, sends, events };
   for (const [name, result] of Object.entries(reads)) {
     if (result.error) console.error(`Dashboard overview could not read ${name}:`, result.error);
   }
   if (Object.values(reads).some((result) => result.error)) return null;
 
-  const bookingRows = (bookings.data ?? []) as unknown as {
+  const occasionsByBooking = new Map<string, BookingOccasion[]>();
+  for (const row of (bookingOccasions.data ?? []) as unknown as { booking_id: string; occasion: string | null; occasion_on: string | null }[]) {
+    const list = occasionsByBooking.get(row.booking_id) ?? [];
+    list.push({ occasion: row.occasion, occasionOn: row.occasion_on });
+    occasionsByBooking.set(row.booking_id, list);
+  }
+  const bookingRows = ((bookings.data ?? []) as unknown as {
     id: string; client_id: string | null; created_at: string; requested_at: string | null;
     accepted_at: string | null; declined_at: string | null; scheduled_for: string | null;
-    turn: Turn; stage: BookingStage; occasion: string | null; crew: { id: string }[] | null;
-  }[];
+    turn: Turn; stage: BookingStage; crew: { id: string }[] | null;
+  }[]).map((row) => ({ ...row, occasions: occasionsByBooking.get(row.id) ?? [] }));
   const clientIds = new Set(bookingRows.flatMap((booking) => booking.client_id ? [booking.client_id] : []));
   const peopleRows = (people.data ?? []) as { id: string; name: string | null; created_at: string; joined_at: string | null; left_at: string | null; position_id: string | null }[];
   const clientRows = peopleRows.filter((person) => person.joined_at === null && clientIds.has(person.id));
@@ -303,7 +311,7 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
       count,
       clients: clientsOf(
         scheduledInRange
-          .filter((booking) => occasionKey(booking.occasion) === key)
+          .filter((booking) => occasionKeysOf(booking.occasions).includes(key))
           .sort((a, b) => (b.scheduled_for ?? '').localeCompare(a.scheduled_for ?? '')),
       ),
     }));
@@ -315,12 +323,12 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
       label: group.label,
       count: group.count,
       nextOn: soonBookings
-        .filter((booking) => occasionKey(booking.occasion) === group.key)
+        .filter((booking) => occasionKeysOf(booking.occasions).includes(group.key))
         .map((booking) => booking.scheduled_for!)
         .sort()[0],
       clients: clientsOf(
         soonBookings
-          .filter((booking) => occasionKey(booking.occasion) === group.key)
+          .filter((booking) => occasionKeysOf(booking.occasions).includes(group.key))
           .sort((a, b) => (a.scheduled_for ?? '').localeCompare(b.scheduled_for ?? '')),
       ),
     }))

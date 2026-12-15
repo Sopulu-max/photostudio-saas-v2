@@ -18,9 +18,11 @@ import {
  */
 const today = '2026-12-12';
 
+const occ = (occasion: string | null, occasionOn: string | null = null) => [{ occasion, occasionOn }];
+
 const booking = (over: Partial<BookingListEntry> = {}): BookingListEntry => ({
   id: 'x', wants: null, clientName: 'Adaeze Okafor', turn: 'scheduled', stage: 'booked',
-  occasion: 'Wedding', occasionOn: null, on: '2026-12-13', at: '10:00:00',
+  occasions: occ('Wedding'), on: '2026-12-13', at: '10:00:00',
   avatarUrl: null, createdAt: '2026-12-01T00:00:00Z',
   domainIds: [], domainNames: [], serviceCategoryId: null, serviceCategoryName: null,
   deliveryDate: null,
@@ -45,8 +47,8 @@ describe('occasion types', () => {
     expect(occasionKey('  Wedding  ')).toBe('wedding');
     expect(occasionKey(null)).toBe('');
     const groups = groupOccasions([
-      { occasion: 'Wedding' }, { occasion: 'wedding' }, { occasion: 'Wedding' },
-      { occasion: 'Birthday' }, { occasion: null }, { occasion: '  ' },
+      { occasions: occ('Wedding') }, { occasions: occ('wedding') }, { occasions: occ('Wedding') },
+      { occasions: occ('Birthday') }, { occasions: occ(null) }, { occasions: occ('  ') },
     ]);
     expect(groups).toEqual([
       { key: 'wedding', label: 'Wedding', count: 3 },
@@ -56,10 +58,10 @@ describe('occasion types', () => {
 
   it('filters by occasion type, composed with the other facets', () => {
     const rows = [
-      booking({ id: 'a', occasion: 'Wedding', stage: 'booked' }),
-      booking({ id: 'b', occasion: 'wedding', stage: 'editing' }),
-      booking({ id: 'c', occasion: 'Birthday', stage: 'booked' }),
-      booking({ id: 'd', occasion: null, stage: 'booked' }),
+      booking({ id: 'a', occasions: occ('Wedding'), stage: 'booked' }),
+      booking({ id: 'b', occasions: occ('wedding'), stage: 'editing' }),
+      booking({ id: 'c', occasions: occ('Birthday'), stage: 'booked' }),
+      booking({ id: 'd', occasions: occ(null), stage: 'booked' }),
     ];
     const got = filterBookings(rows, filters({ occasions: ['wedding'], stages: ['booked'] }), today);
     expect(got.map((r) => r.id)).toEqual(['a']);
@@ -73,10 +75,10 @@ describe('occasion types', () => {
   it('keeps a selected occasion below the chip cut', () => {
     const rows = Array.from({ length: 10 }, (_, i) => i)
       .flatMap((i) => [
-        booking({ id: `r${i}a`, occasion: `Type ${i}` }),
-        booking({ id: `r${i}b`, occasion: `Type ${i}` }),
+        booking({ id: `r${i}a`, occasions: occ(`Type ${i}`) }),
+        booking({ id: `r${i}b`, occasions: occ(`Type ${i}`) }),
       ]);
-    rows.push(booking({ id: 'rare', occasion: 'Rare' }));
+    rows.push(booking({ id: 'rare', occasions: occ('Rare') }));
     const facets = occasionFacets(rows, filters({ occasions: ['rare'] }), today, 8);
     expect(facets).toHaveLength(9);
     expect(facets[facets.length - 1]).toMatchObject({ key: 'rare', label: 'Rare' });
@@ -84,11 +86,11 @@ describe('occasion types', () => {
 
   it('names the occasion types coming up in the next thirty days', () => {
     const rows = [
-      booking({ id: 'a', occasion: 'Wedding', on: '2026-12-20' }),
-      booking({ id: 'b', occasion: 'Birthday', on: '2026-12-15' }),
-      booking({ id: 'c', occasion: 'Wedding', on: '2026-12-18' }),
-      booking({ id: 'd', occasion: 'Portrait', on: '2027-02-01' }),
-      booking({ id: 'e', occasion: 'Wedding', on: '2026-12-01' }),
+      booking({ id: 'a', occasions: occ('Wedding'), on: '2026-12-20' }),
+      booking({ id: 'b', occasions: occ('Birthday'), on: '2026-12-15' }),
+      booking({ id: 'c', occasions: occ('Wedding'), on: '2026-12-18' }),
+      booking({ id: 'd', occasions: occ('Portrait'), on: '2027-02-01' }),
+      booking({ id: 'e', occasions: occ('Wedding'), on: '2026-12-01' }),
     ];
     expect(upcomingOccasions(rows, today)).toEqual([
       { label: 'Birthday', count: 1, nextOn: '2026-12-15' },
@@ -271,16 +273,45 @@ describe('boardColumns', () => {
   });
 });
 
+describe('several occasions on one booking', () => {
+  it('counts a booking once per type, for every type it is for', () => {
+    const multi = booking({
+      occasions: [
+        { occasion: 'Engagement', occasionOn: '2026-12-02' },
+        { occasion: 'Wedding', occasionOn: '2026-12-20' },
+        { occasion: 'wedding', occasionOn: '2026-12-21' },
+      ],
+    });
+    expect(groupOccasions([multi])).toEqual([
+      { key: 'engagement', label: 'Engagement', count: 1 },
+      { key: 'wedding', label: 'Wedding', count: 1 },
+    ]);
+    const got = filterBookings([multi], filters({ occasions: ['wedding'] }), today);
+    expect(got.map((r) => r.id)).toEqual(['x']);
+    expect(matchesSearch(multi, 'engagement wedding')).toBe(true);
+  });
+
+  it('says each occasion with its own day, in entered order', () => {
+    expect(occasionText(booking({
+      occasions: [
+        { occasion: 'Engagement', occasionOn: '2026-12-02' },
+        { occasion: 'Wedding', occasionOn: '2026-12-20' },
+      ],
+      on: '2026-12-13',
+    }))).toBe('Engagement, 2 Dec 2026 · Wedding, 20 Dec 2026');
+  });
+});
+
 describe('occasionText', () => {
   it('adds the occasion day only when it differs from the shoot day', () => {
-    expect(occasionText(booking({ occasion: 'Wedding', occasionOn: '2026-12-20', on: '2026-12-13' })))
+    expect(occasionText(booking({ occasions: occ('Wedding', '2026-12-20'), on: '2026-12-13' })))
       .toBe('Wedding, 20 Dec 2026');
-    expect(occasionText(booking({ occasion: 'Wedding', occasionOn: '2026-12-13', on: '2026-12-13' })))
+    expect(occasionText(booking({ occasions: occ('Wedding', '2026-12-13'), on: '2026-12-13' })))
       .toBe('Wedding');
   });
   it('falls back to the notes, then states the absence', () => {
-    expect(occasionText(booking({ occasion: null, wants: 'Family portraits' }))).toBe('Family portraits');
-    expect(occasionText(booking({ occasion: null, wants: null }))).toBe('No occasion given');
+    expect(occasionText(booking({ occasions: occ(null), wants: 'Family portraits' }))).toBe('Family portraits');
+    expect(occasionText(booking({ occasions: [], wants: null }))).toBe('No occasion given');
   });
 });
 

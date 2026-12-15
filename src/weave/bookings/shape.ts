@@ -73,14 +73,30 @@ export type BookingPackage = {
 };
 
 /**
+ * One thing a booking is for: the studio's own word for it, and the day that
+ * thing itself falls on.
+ *
+ * Rows on the booking, in the order entered — properties of the work, not a
+ * schedule beside it. No crew, no time and no status ride on a row; the day
+ * the studio works is the booking's own `on`. A booking may have several:
+ * an engagement shoot and the wedding itself are two occasions on one
+ * booking, not two bookings.
+ */
+export type BookingOccasion = {
+  /** What it is for, in the studio's own words. Shown exactly as typed. */
+  occasion: string | null;
+  /** The day the occasion falls on, which is not always the day worked. */
+  occasionOn: string | null;
+};
+
+/** How many occasions one booking can be for. A cap on rows, not on words. */
+export const MAX_BOOKING_OCCASIONS = 20;
+
+/**
  * A booking on the board.
  *
- * The date is the booking's own again. It was a column, then it was the
- * nearest of its occasions' dates, and `weave.occasions` was removed because a
- * thing that happens is a property of the work rather than an entity beside
- * it. So: a column, and exactly one of them.
- *
- * Null is a real state, not a gap — agreed, day not settled.
+ * The work date is the booking's own again: a column, and exactly one of
+ * them. Null is a real state, not a gap — agreed, day not settled.
  */
 export type BookingCard = {
   id: string;
@@ -88,10 +104,8 @@ export type BookingCard = {
   clientName: string | null;
   turn: Turn;
   stage: BookingStage;
-  /** What it is for, in the studio's own words. Shown exactly as typed. */
-  occasion: string | null;
-  /** The day the occasion falls on, which is not always the day worked. */
-  occasionOn: string | null;
+  /** What the booking is for, in entered order. Empty when none recorded. */
+  occasions: BookingOccasion[];
   on: string | null;
   /** A bare clock time — "14:00:00" — with no date and no zone. */
   at: string | null;
@@ -217,26 +231,33 @@ export function sayRequests(waiting: Request[]): string {
 }
 
 /**
- * What a booking is for, and when the occasion itself is.
+ * What a booking is for, and when each occasion itself is.
  *
- * Said only when the two days differ. A studio that shoots a wedding on the
- * day of the wedding does not need to be told twice, and a reading that
- * repeats what is already on the line beside it informs nobody.
+ * An occasion's day is said only when it differs from the work day. A studio
+ * that shoots a wedding on the day of the wedding does not need to be told
+ * twice, and a reading that repeats what is already on the line beside it
+ * informs nobody. Several occasions read in entered order.
  */
-export function sayOccasion(
-  occasion: string | null, occasionOn: string | null, on: string | null,
-): string | null {
-  if (!occasion && !occasionOn) return null;
-  const day = occasionOn && occasionOn !== on
-    ? new Date(`${occasionOn}T00:00:00`).toLocaleDateString('en-GB', {
-      day: 'numeric', month: 'short', year: 'numeric',
-    })
-    : null;
+export function sayOccasion(occasions: BookingOccasion[], on: string | null): string | null {
+  const said = occasions.flatMap(({ occasion, occasionOn }) => {
+    const day = occasionOn && occasionOn !== on
+      ? new Date(`${occasionOn}T00:00:00`).toLocaleDateString('en-GB', {
+        day: 'numeric', month: 'short', year: 'numeric',
+      })
+      : null;
 
-  /* The studio's own word, never re-cased and never truncated. */
-  if (occasion && day) return `${occasion}, ${day}`;
-  if (occasion) return occasion;
-  return day;
+    /* The studio's own word, never re-cased and never truncated. */
+    if (occasion && day) return [`${occasion}, ${day}`];
+    if (occasion) return [occasion];
+    return day ? [day] : [];
+  });
+  return said.length ? said.join(' · ') : null;
+}
+
+/** The occasion words alone, in entered order, or null when none recorded. */
+export function occasionWords(occasions: BookingOccasion[]): string | null {
+  const words = occasions.flatMap(({ occasion }) => occasion?.trim() ? [occasion] : []);
+  return words.length ? words.join(' · ') : null;
 }
 
 /**
@@ -252,6 +273,18 @@ export function occasionKey(occasion: string | null): string {
   return occasion?.trim().toLowerCase().replace(/\s+/g, ' ') ?? '';
 }
 
+/**
+ * The types one booking is for, as keys — each named type once, however many
+ * dated occasions carry it. A booking with no word recorded keys to the
+ * empty key, which is how the register names that absence.
+ */
+export function occasionKeysOf(occasions: BookingOccasion[]): string[] {
+  const keys = [...new Set(
+    occasions.flatMap(({ occasion }) => occasion?.trim() ? [occasionKey(occasion)] : []),
+  )];
+  return keys.length ? keys : [''];
+}
+
 export type OccasionCount = { key: string; label: string; count: number };
 
 /**
@@ -261,19 +294,23 @@ export type OccasionCount = { key: string; label: string; count: number };
  * callers that need that absence count it beside this, as the bookings
  * register does with its "No occasion given" facet.
  */
-export function groupOccasions(rows: { occasion: string | null }[]): OccasionCount[] {
+export function groupOccasions(rows: { occasions: BookingOccasion[] }[]): OccasionCount[] {
   const groups = new Map<string, { count: number; spellings: Map<string, number> }>();
   for (const row of rows) {
-    const label = row.occasion?.trim() ?? '';
-    if (!label) continue;
-    const key = occasionKey(row.occasion);
-    let group = groups.get(key);
-    if (!group) {
-      group = { count: 0, spellings: new Map() };
-      groups.set(key, group);
+    /* One booking counts once per type, however many occasions carry it. */
+    const seen = new Set<string>();
+    for (const { occasion } of row.occasions) {
+      const label = occasion?.trim() ?? '';
+      if (!label || seen.has(occasionKey(occasion))) continue;
+      seen.add(occasionKey(occasion));
+      let group = groups.get(occasionKey(occasion));
+      if (!group) {
+        group = { count: 0, spellings: new Map() };
+        groups.set(occasionKey(occasion), group);
+      }
+      group.count += 1;
+      group.spellings.set(label, (group.spellings.get(label) ?? 0) + 1);
     }
-    group.count += 1;
-    group.spellings.set(label, (group.spellings.get(label) ?? 0) + 1);
   }
 
   return [...groups.entries()]

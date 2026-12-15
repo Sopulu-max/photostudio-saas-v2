@@ -52,8 +52,12 @@ function say(action: string, payload: Record<string, unknown>): string {
   if (action === 'amended') {
     const changed: string[] = [];
     if ('wants' in payload) changed.push('the notes');
-    if ('occasion' in payload) changed.push('the occasion');
-    if ('occasion_on' in payload) changed.push('the occasion date');
+    if ('occasions' in payload) changed.push('the occasions');
+    else {
+      /* Amendments logged before occasions became rows. */
+      if ('occasion' in payload) changed.push('the occasion');
+      if ('occasion_on' in payload) changed.push('the occasion date');
+    }
     if ('delivery_date' in payload) changed.push('the delivery date');
     return changed.length ? `Changed ${changed.join(' and ')}` : 'Changed';
   }
@@ -130,9 +134,9 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             )}
           </h1>
           {/* The studio's own word for the day, exactly as typed. */}
-          {sayOccasion(booking.occasion, booking.occasionOn, booking.on) && (
+          {sayOccasion(booking.occasions, booking.on) && (
             <p className="q-eyebrow">
-              {sayOccasion(booking.occasion, booking.occasionOn, booking.on)}
+              {sayOccasion(booking.occasions, booking.on)}
             </p>
           )}
           <p className="q-page-subtitle">

@@ -47,7 +47,8 @@ it('bills additional work on the same booking, beside the original invoice', asy
 
   const bookingId = randomUUID();
   expect(await createBooking({
-    bookingId, clientName: 'Additional Client', clientPhone: '+2348012345678', occasion: 'Wedding',
+    bookingId, clientName: 'Additional Client', clientPhone: '+2348012345678',
+    occasions: [{ occasion: 'Wedding', occasionOn: null }],
   })).toEqual({ id: bookingId });
 
   /* The original agreement, invoiced as always. */

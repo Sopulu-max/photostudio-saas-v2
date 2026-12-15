@@ -137,10 +137,13 @@ it('scopes invoices, serializes payments, and preserves corrected entries', asyn
   const { data: person } = await db.from('people').insert({ studio_id: studioId, name: 'Test client' })
     .select('id').single().throwOnError();
   const { data: bookings } = await db.from('bookings').insert([
-    { studio_id: studioId, client_id: person.id, accepted_at: `${date}T00:00:00Z`, occasion: 'Client portrait session' },
+    { studio_id: studioId, client_id: person.id, accepted_at: `${date}T00:00:00Z` },
     { studio_id: studioId, client_id: person.id, accepted_at: null },
   ]).select('id, accepted_at').throwOnError();
   const bookingId = bookings.find((booking) => booking.accepted_at)!.id;
+  await db.from('booking_occasions').insert({
+    studio_id: studioId, booking_id: bookingId, position: 0, occasion: 'Client portrait session',
+  }).throwOnError();
   const pendingId = bookings.find((booking) => !booking.accepted_at)!.id;
   const scope = { p_studio_id: studioId, p_booking_id: bookingId, p_actor_id: person.id };
   const draft = {

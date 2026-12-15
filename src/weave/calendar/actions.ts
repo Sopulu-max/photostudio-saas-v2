@@ -2,7 +2,8 @@
 
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
-import type { BookingStage } from '@/weave/bookings/shape';
+import { occasionRowsFor } from '@/weave/bookings/actions';
+import { occasionWords, type BookingOccasion, type BookingStage } from '@/weave/bookings/shape';
 import type { Entry } from './shape';
 
 /**
@@ -21,7 +22,7 @@ import type { Entry } from './shape';
  * or owes somebody on a day:
  *
  *   the shoot          bookings.scheduled_for
- *   the occasion       bookings.occasion_on, when it is not the shoot day
+ *   an occasion        booking_occasions.occasion_on, when it is not the shoot day
  *   a delivery due     bookings.delivery_date, when the studio has promised one
  *   a day asked for    bookings.asked_for on a request nobody has answered
  *   selects due        gallery_collections.due_on
@@ -38,22 +39,28 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
   if (!who) return [];
   const studio = who.studioId;
 
-  const [shoots, asked, selects, submissions, closing, codes, followUps] =
+  const [shoots, datedOccasions, asked, selects, submissions, closing, codes, followUps] =
     await Promise.all([
-      /* The work itself, and the occasion it is for. Stage rides along: a
+      /* The work itself, and the occasions it is for. Stage rides along: a
          booking line on a calendar that does not say its status sends the
          studio to the booking to learn the one thing it came to check. */
       db.from('bookings')
-        .select('id, occasion, occasion_on, scheduled_for, at, stage, delivery_date, '
+        .select('id, scheduled_for, at, stage, delivery_date, '
           + 'client:people(name), crew:crew(person:people(name))')
         .eq('studio_id', studio)
         .or(`and(scheduled_for.gte.${from},scheduled_for.lte.${to}),`
-          + `and(occasion_on.gte.${from},occasion_on.lte.${to}),`
           + `and(delivery_date.gte.${from},delivery_date.lte.${to})`),
+
+      /* Each occasion on its own day, read off its own row. */
+      db.from('booking_occasions')
+        .select('booking_id, occasion, occasion_on')
+        .eq('studio_id', studio)
+        .gte('occasion_on', from).lte('occasion_on', to)
+        .order('position', { ascending: true }),
 
       /* A day somebody has asked the studio to hold, and nobody has answered. */
       db.from('bookings')
-        .select('id, occasion, asked_for, stage, client:people(name)')
+        .select('id, asked_for, stage, client:people(name)')
         .eq('studio_id', studio)
         .not('requested_at', 'is', null)
         .is('accepted_at', null).is('declined_at', null)
@@ -88,32 +95,64 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
     ]);
 
   for (const [what, result] of Object.entries({
-    shoots, asked, selects, submissions, closing, codes, followUps,
+    shoots, datedOccasions, asked, selects, submissions, closing, codes, followUps,
   })) {
     if (result.error) console.error(`The calendar could not read ${what}:`, result.error);
   }
 
   const entries: Entry[] = [];
 
-  for (const row of (shoots.data ?? []) as unknown as {
-    id: string; occasion: string | null;
-    occasion_on: string | null; scheduled_for: string | null; at: string | null;
+  type CalendarBooking = {
+    id: string;
+    scheduled_for: string | null; at: string | null;
     stage: BookingStage; delivery_date: string | null;
     client: { name: string } | null;
     crew: { person: { name: string } | null }[];
+  };
+  const bookingRows = new Map<string, CalendarBooking>();
+  for (const row of (shoots.data ?? []) as unknown as CalendarBooking[]) {
+    bookingRows.set(row.id, row);
+  }
+
+  const datedByBooking = new Map<string, BookingOccasion[]>();
+  for (const row of (datedOccasions.data ?? []) as unknown as {
+    booking_id: string; occasion: string | null; occasion_on: string | null;
   }[]) {
+    const list = datedByBooking.get(row.booking_id) ?? [];
+    list.push({ occasion: row.occasion, occasionOn: row.occasion_on });
+    datedByBooking.set(row.booking_id, list);
+  }
+
+  /* An occasion in range whose booking has no shoot or delivery in range
+   * still belongs on the calendar; read those bookings by id. */
+  const missingIds = [...datedByBooking.keys()].filter((id) => !bookingRows.has(id));
+  if (missingIds.length > 0) {
+    const extra = await db.from('bookings')
+      .select('id, scheduled_for, at, stage, delivery_date, '
+        + 'client:people(name), crew:crew(person:people(name))')
+      .eq('studio_id', studio)
+      .in('id', missingIds);
+    if (extra.error) console.error('The calendar could not read occasion bookings:', extra.error);
+    for (const row of (extra.data ?? []) as unknown as CalendarBooking[]) {
+      bookingRows.set(row.id, row);
+    }
+  }
+  const allOccasions = await occasionRowsFor(studio, [...bookingRows.keys()]);
+
+  for (const row of bookingRows.values()) {
     const who_ = row.client?.name ?? null;
     const crew = (row.crew ?? [])
       .map((c) => c.person?.name)
       .filter((n): n is string => Boolean(n));
+    const words = occasionWords(allOccasions.get(row.id) ?? []);
 
     if (row.scheduled_for && row.scheduled_for >= from && row.scheduled_for <= to) {
       entries.push({
         kind: 'shoot',
         on: row.scheduled_for,
         at: row.at,
-        what: row.occasion ?? 'Booking',
-        occasion: row.occasion,
+        what: words ?? 'Booking',
+        occasion: words,
         who: who_,
         status: row.stage,
         crew,
@@ -122,18 +161,18 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
     }
 
     /*
-     * The occasion only when it is NOT the day the studio works. A wedding
+     * Each occasion only when it is NOT the day the studio works. A wedding
      * shot on the day of the wedding is one engagement, and saying it twice
      * would make a studio think it had two.
      */
-    if (row.occasion_on && row.occasion_on !== row.scheduled_for
-      && row.occasion_on >= from && row.occasion_on <= to) {
+    for (const { occasion, occasionOn } of datedByBooking.get(row.id) ?? []) {
+      if (!occasionOn || occasionOn === row.scheduled_for) continue;
       entries.push({
         kind: 'occasion',
-        on: row.occasion_on,
+        on: occasionOn,
         at: null,
-        what: row.occasion ?? 'The occasion',
-        occasion: row.occasion,
+        what: occasion ?? 'The occasion',
+        occasion,
         who: who_,
         status: row.stage,
         crew: [],
@@ -148,8 +187,8 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
         kind: 'delivery',
         on: row.delivery_date,
         at: null,
-        what: row.occasion ?? 'Booking',
-        occasion: row.occasion,
+        what: words ?? 'Booking',
+        occasion: words,
         who: who_,
         status: row.stage,
         crew: [],
@@ -158,16 +197,19 @@ export async function theCalendar(from: string, to: string): Promise<Entry[]> {
     }
   }
 
-  for (const row of (asked.data ?? []) as unknown as {
-    id: string; occasion: string | null; asked_for: string; stage: BookingStage;
+  const askedRows = (asked.data ?? []) as unknown as {
+    id: string; asked_for: string; stage: BookingStage;
     client: { name: string } | null;
-  }[]) {
+  }[];
+  const askedOccasions = await occasionRowsFor(studio, askedRows.map((row) => row.id));
+  for (const row of askedRows) {
+    const words = occasionWords(askedOccasions.get(row.id) ?? []);
     entries.push({
       kind: 'asked',
       on: row.asked_for,
       at: null,
-      what: row.occasion ?? 'Asked for',
-      occasion: row.occasion,
+      what: words ?? 'Asked for',
+      occasion: words,
       who: row.client?.name ?? null,
       status: row.stage,
       crew: [],

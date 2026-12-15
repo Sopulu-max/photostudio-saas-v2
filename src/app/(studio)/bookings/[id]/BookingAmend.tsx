@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { SuggestedText } from '@/components/SuggestedText';
+import { BookingOccasionFields, blankOccasion, writtenOccasions } from '@/components/BookingOccasionFields';
 import { amendBooking, type BookingDetail } from '@/weave/bookings/actions';
 import { BookingStagePicker } from '../BookingStagePicker';
 
@@ -20,8 +20,11 @@ import { BookingStagePicker } from '../BookingStagePicker';
  */
 export function BookingAmend({ booking, occasions }: { booking: BookingDetail; occasions: string[] }) {
   const [wants, setWants] = useState(booking.wants ?? '');
-  const [occasion, setOccasion] = useState(booking.occasion ?? '');
-  const [occasionOn, setOccasionOn] = useState(booking.occasionOn ?? '');
+  const [occasionRows, setOccasionRows] = useState(
+    () => (booking.occasions.length > 0
+      ? booking.occasions.map(({ occasion, occasionOn }) => ({ occasion: occasion ?? '', occasionOn: occasionOn ?? '' }))
+      : [blankOccasion()]),
+  );
   const [on, setOn] = useState(booking.on ?? '');
   /* Sliced to HH:MM — an <input type="time"> will not take "14:00:00". */
   const [at, setAt] = useState(booking.at?.slice(0, 5) ?? '');
@@ -29,9 +32,11 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
   const [problem, setProblem] = useState<string | null>(null);
   const [working, start] = useTransition();
 
+  const recordedOccasions = writtenOccasions(
+    booking.occasions.map(({ occasion, occasionOn }) => ({ occasion: occasion ?? '', occasionOn: occasionOn ?? '' })),
+  );
   const unsaved = wants !== (booking.wants ?? '')
-    || occasion !== (booking.occasion ?? '')
-    || occasionOn !== (booking.occasionOn ?? '')
+    || JSON.stringify(writtenOccasions(occasionRows)) !== JSON.stringify(recordedOccasions)
     || on !== (booking.on ?? '')
     || at !== (booking.at?.slice(0, 5) ?? '')
     || deliveryDate !== (booking.deliveryDate ?? '');
@@ -43,8 +48,7 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
         await amendBooking({
           bookingId: booking.id,
           wants,
-          occasion: occasion || null,
-          occasionOn: occasionOn || null,
+          occasions: writtenOccasions(occasionRows),
           on: on || null,
           at: at || null,
           deliveryDate: deliveryDate || null,
@@ -78,20 +82,10 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
         />
       </div>
 
-      <SuggestedText
-        label="Occasion" placeholder="Search or enter an occasion" suggestions={occasions}
-        value={occasion} disabled={working}
-        onChange={(next) => { setOccasion(next); setProblem(null); }}
+      <BookingOccasionFields
+        compact value={occasionRows} suggestions={occasions} disabled={working}
+        onChange={(next) => { setOccasionRows(next); setProblem(null); }}
       />
-
-      <div className="q-field">
-        <label className="q-label" htmlFor="occasionOn">Occasion date</label>
-        <input
-          className="q-input q-input-sm" id="occasionOn" type="date" value={occasionOn}
-          onChange={(e) => { setOccasionOn(e.target.value); setProblem(null); }}
-          disabled={working}
-        />
-      </div>
 
       <div className="q-field">
         <label className="q-label" htmlFor="deliveryDate">Delivery date</label>
