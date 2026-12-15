@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
 import type { BookingStage } from '@/weave/bookings/shape';
@@ -136,6 +137,61 @@ export async function readClient(id: string): Promise<Client | null> {
   if (!data) return null;
 
   return shape(data as unknown as Row, today);
+}
+
+/**
+ * Change what the studio holds about a client: their name and contact details.
+ *
+ * Scoped to people who do not work here (`joined_at` null) — the same line
+ * readClient draws — so this endpoint can never rewrite an employee through
+ * the client door, or another studio's client at all. Every field may be
+ * emptied again, like a team member's.
+ */
+export async function amendClient(input: {
+  personId: string;
+  name?: string;
+  email?: string | null;
+  phone?: string | null;
+}): Promise<void> {
+  const who = await whoIsAsking();
+  if (!who) throw new Error('Sign in first');
+
+  const patch: Record<string, string | null> = {};
+  if (input.name !== undefined) {
+    const name = input.name.trim();
+    if (!name) throw new Error('A client needs a name.');
+    patch.name = name;
+  }
+  if (input.email !== undefined) {
+    const email = input.email?.trim().toLowerCase() || null;
+    if (email && !email.includes('@')) throw new Error('That is not an email address.');
+    patch.email = email;
+  }
+  if (input.phone !== undefined) patch.phone = input.phone?.trim() || null;
+
+  if (Object.keys(patch).length === 0) return;
+
+  const { data, error } = await db.from('people')
+    .update(patch)
+    .eq('id', input.personId)
+    .eq('studio_id', who.studioId)
+    .is('joined_at', null)
+    .select('id')
+    .maybeSingle();
+  if (error) {
+    console.error('Failed to amend the client:', error);
+    throw new Error('Could not save that client.');
+  }
+  if (!data) throw new Error('Client not found.');
+
+  await db.from('events').insert({
+    studio_id: who.studioId, subject_type: 'person', subject_id: input.personId,
+    action: 'amended', actor_id: who.personId, payload: patch,
+  });
+
+  revalidatePath('/clients');
+  revalidatePath(`/clients/${input.personId}`);
+  revalidatePath('/bookings');
 }
 
 /** What this client has had done, newest first, for their own page. */

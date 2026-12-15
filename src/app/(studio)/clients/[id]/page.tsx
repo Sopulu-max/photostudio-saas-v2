@@ -144,7 +144,12 @@ export default async function ClientPage({
             </div>
           </div>
         </div>
-        <AvatarControls target={{ kind: 'client', personId: client.id }} hasAvatar={Boolean(client.avatarPath)} />
+        <div className="q-row q-row-sm">
+          <AvatarControls target={{ kind: 'client', personId: client.id }} hasAvatar={Boolean(client.avatarPath)} />
+          <Link className="q-btn q-btn-secondary q-btn-sm" href={`/clients/${client.id}/edit`}>
+            Change details
+          </Link>
+        </div>
       </header>
 
       <dl className="q-dash-readings q-profile-readings">
