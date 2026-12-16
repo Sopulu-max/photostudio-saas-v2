@@ -5,7 +5,7 @@ import { PersonAvatar } from '@/components/PersonAvatar';
 import { whoIsAsking } from '@/weave/studio';
 import { departmentById, positions, team } from '@/weave/team/actions';
 import { avatarUrls } from '@/weave/people/avatarStorage';
-import { canManagePeople, employmentStatusOf } from '@/weave/team/shape';
+import { canManagePeople, employmentStatusOf, positionTitlesOf } from '@/weave/team/shape';
 import { EmploymentStatusTag } from '../../PeopleRegister';
 import { DeptAssignForm, DeptStatusButton } from '../DeptTools';
 
@@ -27,10 +27,10 @@ export default async function DepartmentPage({
   const faceOf = (m: (typeof members)[number]) => (m.avatarPath ? faces.get(m.avatarPath) ?? null : null);
   const canManage = canManagePeople(who.systemRole as never);
 
-  const mine = members.filter((m) => m.departmentId === dept.id);
+  const mine = members.filter((m) => m.departments.some((d) => d.id === dept.id));
   const deptPositions = pos.filter((p) => p.departmentId === dept.id);
   const assignable = members
-    .filter((m) => employmentStatusOf(m) === 'active' && m.departmentId !== dept.id)
+    .filter((m) => employmentStatusOf(m) === 'active' && !m.departments.some((d) => d.id === dept.id))
     .map((m) => ({ id: m.id, name: m.name }));
 
   const readings = [
@@ -121,7 +121,7 @@ export default async function DepartmentPage({
                     <PersonAvatar name={member.name} url={faceOf(member)} />
                     <span className="q-dash-team-meta">
                       <strong>{member.name}</strong>
-                      <span>{member.positionTitle ?? 'No position'}</span>
+                      <span>{positionTitlesOf(member) ?? 'No position'}</span>
                     </span>
                     <EmploymentStatusTag member={member} />
                     <ArrowUpRight size={14} aria-hidden="true" />

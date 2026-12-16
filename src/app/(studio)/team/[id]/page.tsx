@@ -9,8 +9,8 @@ import {
 import { attendanceForDate, attendanceHistory, monthlySummaries } from '@/weave/team/attendance';
 import { avatarUrls } from '@/weave/people/avatarStorage';
 import {
-  canRecordAttendance, employmentStatusOf, groupWorkByDay, nextShootOn,
-  sayDayStanding, sayDone, sayEmploymentStatus, sayEmploymentType, sayLoad,
+  canRecordAttendance, departmentNamesOf, employmentStatusOf, groupWorkByDay, nextShootOn,
+  positionTitlesOf, sayDayStanding, sayDone, sayEmploymentStatus, sayEmploymentType, sayLoad,
   saySystemRole, sayTenure, worksHere,
 } from '@/weave/team/shape';
 import { EmploymentStatusTag } from '../PeopleRegister';
@@ -145,9 +145,9 @@ export default async function MemberPage({
       warn: employmentStatus !== 'active',
     },
     {
-      label: 'Department',
-      value: member.departmentName ?? 'Unassigned',
-      detail: member.positionTitle ?? 'No position',
+      label: 'Departments',
+      value: departmentNamesOf(member) ?? 'Unassigned',
+      detail: positionTitlesOf(member) ?? 'No position',
       warn: false,
     },
     {
@@ -174,7 +174,7 @@ export default async function MemberPage({
             <span className="q-stack q-stack-xs">
               <h1 className="q-page-title">{member.name}</h1>
               <p className="q-page-subtitle">
-                {member.positionTitle ?? 'No position given'}
+                {positionTitlesOf(member) ?? 'No position given'}
                 {!here && <span className="q-profile-former">Former member</span>}
                 {here && member.suspendedAt && <span className="q-profile-former">Suspended</span>}
                 {member.employeeCode && <span className="q-profile-former">{member.employeeCode}</span>}
@@ -257,12 +257,12 @@ export default async function MemberPage({
               <dd>{member.employeeCode ?? <span className="q-profile-absent">None assigned</span>}</dd>
             </div>
             <div>
-              <dt>Department</dt>
-              <dd>{member.departmentName ?? <span className="q-profile-absent">Unassigned</span>}</dd>
+              <dt>Departments</dt>
+              <dd>{departmentNamesOf(member) ?? <span className="q-profile-absent">Unassigned</span>}</dd>
             </div>
             <div>
-              <dt>Position</dt>
-              <dd>{member.positionTitle ?? <span className="q-profile-absent">No position</span>}</dd>
+              <dt>Positions</dt>
+              <dd>{positionTitlesOf(member) ?? <span className="q-profile-absent">No position</span>}</dd>
             </div>
             <div>
               <dt>Reporting manager</dt>

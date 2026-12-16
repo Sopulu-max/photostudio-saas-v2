@@ -5,8 +5,8 @@ import { ArrowDown, ArrowUp, ArrowUpRight, Plus, Search, Users, X } from 'lucide
 import { useMemo, useState } from 'react';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import {
-  EMPLOYMENT_STATUSES, EMPLOYMENT_TYPES, employmentStatusOf, sayEmploymentStatus,
-  sayLoad, type EmploymentStatus, type EmploymentType, type TeamMember,
+  departmentNamesOf, EMPLOYMENT_STATUSES, EMPLOYMENT_TYPES, employmentStatusOf, positionTitlesOf,
+  sayEmploymentStatus, sayLoad, type EmploymentStatus, type EmploymentType, type TeamMember,
 } from '@/weave/team/shape';
 import {
   applyPeopleFilters, hasPeopleFilters,
@@ -45,8 +45,8 @@ const joinedDay = new Intl.DateTimeFormat('en-GB', {
 function assignmentLine(member: TeamMember): string {
   const parts = [
     member.employeeCode,
-    member.departmentName,
-    member.positionTitle,
+    departmentNamesOf(member),
+    positionTitlesOf(member),
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : 'Unassigned';
 }
@@ -329,8 +329,8 @@ export function PeopleRegister({ members, faces, departmentOptions, positionOpti
                       </span>
                     </Link>
                   </td>
-                  <td>{member.departmentName ?? 'Unassigned'}</td>
-                  <td>{member.positionTitle ?? 'No position'}</td>
+                  <td>{departmentNamesOf(member) ?? 'Unassigned'}</td>
+                  <td>{positionTitlesOf(member) ?? 'No position'}</td>
                   <td><EmploymentStatusTag member={member} /></td>
                   <td>{member.employmentType ? EMPLOYMENT_TYPES.find((t) => t.value === member.employmentType)?.label : 'Full-time'}</td>
                   <td>

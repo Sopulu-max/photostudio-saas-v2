@@ -12,9 +12,8 @@ import {
 
 const MEMBER_SELECT =
   'id, name, email, phone, avatar_path, joined_at, left_at, '
-  + 'department_id, position_id, manager_id, employee_code, employment_type, address, '
+  + 'manager_id, employee_code, employment_type, address, '
   + 'suspended_at, system_role, working_days, '
-  + 'department:departments!people_department_id_fkey(name), position:positions!people_position_id_fkey(title), '
   + 'manager:people!manager_id(name), '
   + 'crew:crew(booking:bookings(scheduled_for))';
 
@@ -22,15 +21,73 @@ type MemberRow = {
   id: string; name: string; email: string | null; phone: string | null;
   avatar_path: string | null;
   joined_at: string; left_at: string | null;
-  department_id: string | null; position_id: string | null; manager_id: string | null;
+  manager_id: string | null;
   employee_code: string | null; employment_type: EmploymentType | null; address: string | null;
   suspended_at: string | null; system_role: SystemRole;
   working_days: number[] | null;
-  department: { name: string } | null;
-  position: { title: string } | null;
   manager: { name: string } | null;
   crew: { booking: { scheduled_for: string | null } | null }[];
 };
+
+/**
+ * Department and position memberships by person, in the order they were
+ * joined. Memberships are rows of their own (`people_departments`,
+ * `people_positions`) — a member can belong to several of each at once.
+ */
+export async function membershipsOf(
+  studioId: string, personIds?: string[],
+): Promise<{
+  departmentsByPerson: Map<string, TeamMember['departments']>;
+  positionsByPerson: Map<string, TeamMember['positions']>;
+}> {
+  const departmentsByPerson = new Map<string, TeamMember['departments']>();
+  const positionsByPerson = new Map<string, TeamMember['positions']>();
+  if (personIds && personIds.length === 0) return { departmentsByPerson, positionsByPerson };
+
+  let deptQuery = db.from('people_departments')
+    .select('person_id, department_id, department:departments(name)')
+    .eq('studio_id', studioId)
+    .order('created_at', { ascending: true });
+  if (personIds) deptQuery = deptQuery.in('person_id', personIds);
+  let posQuery = db.from('people_positions')
+    .select('person_id, position_id, position:positions(title, department_id)')
+    .eq('studio_id', studioId)
+    .order('created_at', { ascending: true });
+  if (personIds) posQuery = posQuery.in('person_id', personIds);
+
+  const [{ data: deptData, error: deptError }, { data: posData, error: posError }] = await Promise.all([deptQuery, posQuery]);
+  if (deptError) console.error('Failed to read department memberships:', deptError);
+  if (posError) console.error('Failed to read position memberships:', posError);
+
+  for (const row of (deptData ?? []) as unknown as {
+    person_id: string; department_id: string; department: { name: string } | null;
+  }[]) {
+    const list = departmentsByPerson.get(row.person_id) ?? [];
+    list.push({ id: row.department_id, name: row.department?.name ?? null });
+    departmentsByPerson.set(row.person_id, list);
+  }
+  for (const row of (posData ?? []) as unknown as {
+    person_id: string; position_id: string;
+    position: { title: string | null; department_id: string } | null;
+  }[]) {
+    const list = positionsByPerson.get(row.person_id) ?? [];
+    list.push({
+      id: row.position_id,
+      title: row.position?.title ?? null,
+      departmentId: row.position?.department_id ?? '',
+    });
+    positionsByPerson.set(row.person_id, list);
+  }
+  return { departmentsByPerson, positionsByPerson };
+}
+
+async function currentMembershipIds(studioId: string, personId: string) {
+  const { departmentsByPerson, positionsByPerson } = await membershipsOf(studioId, [personId]);
+  return {
+    departmentIds: (departmentsByPerson.get(personId) ?? []).map((d) => d.id),
+    positionIds: (positionsByPerson.get(personId) ?? []).map((p) => p.id),
+  };
+}
 
 /** The studio's opening hours by weekday — the hours every member's working week runs on. */
 export async function orgDayHours(studioId: string): Promise<StudioDayHours[]> {
@@ -54,6 +111,8 @@ function memberOf(
   row: MemberRow,
   today: string,
   studioHours: StudioDayHours[],
+  departments: TeamMember['departments'] = [],
+  positions: TeamMember['positions'] = [],
 ): TeamMember {
   return {
     id: row.id,
@@ -72,10 +131,8 @@ function memberOf(
     booked: (row.crew ?? []).filter(
       (c) => !c.booking?.scheduled_for || c.booking.scheduled_for >= today,
     ).length,
-    departmentId: row.department_id,
-    departmentName: row.department?.name ?? null,
-    positionId: row.position_id,
-    positionTitle: row.position?.title ?? null,
+    departments,
+    positions,
     managerId: row.manager_id,
     managerName: row.manager?.name ?? null,
     employeeCode: row.employee_code,
@@ -134,16 +191,18 @@ async function employeeOf(studioId: string, personId: string) {
 
 /**
  * Validate a department/position/manager assignment against the studio's own
- * records. Returns the assignment to store, deriving the department from the
- * position when only the position was chosen.
+ * records. A member can hold several departments and several positions; the
+ * departments returned are the chosen ones plus every held position's own
+ * department — holding a position in a department means belonging to it, so
+ * the two memberships can never disagree about that.
  */
 async function validateAssignment(
   studioId: string,
-  input: { departmentId?: string | null; positionId?: string | null; managerId?: string | null },
+  input: { departmentIds?: readonly string[] | null; positionIds?: readonly string[] | null; managerId?: string | null },
   selfId?: string,
-): Promise<{ departmentId: string | null; positionId: string | null; managerId: string | null }> {
-  const departmentId = input.departmentId ?? null;
-  const positionId = input.positionId ?? null;
+): Promise<{ departmentIds: string[]; positionIds: string[]; managerId: string | null }> {
+  const departmentIds = [...new Set((input.departmentIds ?? []).filter(Boolean))];
+  const positionIds = [...new Set((input.positionIds ?? []).filter(Boolean))];
   const managerId = input.managerId ?? null;
 
   if (managerId) {
@@ -152,33 +211,83 @@ async function validateAssignment(
     if (!manager) throw new Error('Reporting manager not found.');
   }
 
-  let departmentOfPosition: string | null = null;
-  if (positionId) {
+  const departmentOfPosition = new Map<string, string>();
+  if (positionIds.length > 0) {
     const { data } = await db.from('positions')
       .select('id, department_id, status')
-      .eq('id', positionId).eq('studio_id', studioId)
-      .maybeSingle();
-    const position = data as { id: string; department_id: string; status: string } | null;
-    if (!position) throw new Error('Position not found.');
-    if (position.status !== 'active') throw new Error('That position is inactive.');
-    departmentOfPosition = position.department_id;
+      .eq('studio_id', studioId)
+      .in('id', positionIds);
+    const found = new Map(
+      ((data ?? []) as { id: string; department_id: string; status: string }[])
+        .map((p) => [p.id, p]),
+    );
+    for (const positionId of positionIds) {
+      const position = found.get(positionId);
+      if (!position) throw new Error('Position not found.');
+      if (position.status !== 'active') throw new Error('That position is inactive.');
+      departmentOfPosition.set(positionId, position.department_id);
+    }
   }
 
-  if (departmentId) {
-    const department = await belongsToStudio('departments', studioId, departmentId);
-    if (!department) throw new Error('Department not found.');
-    if (department.status !== 'active') throw new Error('That department is inactive.');
+  if (departmentIds.length > 0) {
+    const { data } = await db.from('departments')
+      .select('id, status')
+      .eq('studio_id', studioId)
+      .in('id', departmentIds);
+    const found = new Map(
+      ((data ?? []) as { id: string; status: string }[]).map((d) => [d.id, d]),
+    );
+    for (const departmentId of departmentIds) {
+      const department = found.get(departmentId);
+      if (!department) throw new Error('Department not found.');
+      if (department.status !== 'active') throw new Error('That department is inactive.');
+    }
   }
 
-  if (departmentId && departmentOfPosition && departmentId !== departmentOfPosition) {
-    throw new Error('That position belongs to a different department.');
+  const finalDepartments = [...departmentIds];
+  for (const positionId of positionIds) {
+    const departmentId = departmentOfPosition.get(positionId);
+    if (departmentId && !finalDepartments.includes(departmentId)) finalDepartments.push(departmentId);
   }
 
-  return {
-    departmentId: departmentId ?? departmentOfPosition,
-    positionId,
-    managerId,
-  };
+  return { departmentIds: finalDepartments, positionIds, managerId };
+}
+
+/** Write a member's whole department and position memberships, as validated. */
+async function writeAssignment(
+  studioId: string, personId: string, departmentIds: string[], positionIds: string[],
+): Promise<void> {
+  const { error: clearedDepartments } = await db.from('people_departments')
+    .delete().eq('studio_id', studioId).eq('person_id', personId);
+  if (clearedDepartments) {
+    console.error('Failed to clear department memberships:', clearedDepartments);
+    throw new Error('Could not save that');
+  }
+  if (departmentIds.length > 0) {
+    const { error } = await db.from('people_departments').insert(
+      departmentIds.map((departmentId) => ({ studio_id: studioId, person_id: personId, department_id: departmentId })),
+    );
+    if (error) {
+      console.error('Failed to write department memberships:', error);
+      throw new Error('Could not save that');
+    }
+  }
+
+  const { error: clearedPositions } = await db.from('people_positions')
+    .delete().eq('studio_id', studioId).eq('person_id', personId);
+  if (clearedPositions) {
+    console.error('Failed to clear position memberships:', clearedPositions);
+    throw new Error('Could not save that');
+  }
+  if (positionIds.length > 0) {
+    const { error } = await db.from('people_positions').insert(
+      positionIds.map((positionId) => ({ studio_id: studioId, person_id: personId, position_id: positionId })),
+    );
+    if (error) {
+      console.error('Failed to write position memberships:', error);
+      throw new Error('Could not save that');
+    }
+  }
 }
 
 async function nextEmployeeCode(studioId: string): Promise<string> {
@@ -224,12 +333,15 @@ export async function team(): Promise<TeamMember[]> {
 
   const today = new Date().toLocaleDateString('en-CA');
 
-  const { data, error } = await db.from('people')
-    .select(MEMBER_SELECT)
-    .eq('studio_id', who.studioId)
-    .not('joined_at', 'is', null)
-    .order('left_at', { ascending: true, nullsFirst: true })
-    .order('joined_at', { ascending: true });
+  const [{ data, error }, memberships] = await Promise.all([
+    db.from('people')
+      .select(MEMBER_SELECT)
+      .eq('studio_id', who.studioId)
+      .not('joined_at', 'is', null)
+      .order('left_at', { ascending: true, nullsFirst: true })
+      .order('joined_at', { ascending: true }),
+    membershipsOf(who.studioId),
+  ]);
 
   if (error) {
     console.error('Failed to read the team:', error);
@@ -237,7 +349,11 @@ export async function team(): Promise<TeamMember[]> {
   }
 
   const studioHours = await orgDayHours(who.studioId);
-  return ((data ?? []) as unknown as MemberRow[]).map((row) => memberOf(row, today, studioHours));
+  return ((data ?? []) as unknown as MemberRow[]).map((row) => memberOf(
+    row, today, studioHours,
+    memberships.departmentsByPerson.get(row.id) ?? [],
+    memberships.positionsByPerson.get(row.id) ?? [],
+  ));
 }
 
 /**
@@ -250,7 +366,7 @@ export async function team(): Promise<TeamMember[]> {
  */
 export async function addToTeam(input: {
   name: string; email?: string; phone?: string; address?: string | null;
-  departmentId?: string | null; positionId?: string | null; managerId?: string | null;
+  departmentIds?: string[]; positionIds?: string[]; managerId?: string | null;
   employmentType?: EmploymentType | null;
   /** YYYY-MM-DD. Defaults to today. */
   joinedOn?: string | null;
@@ -289,8 +405,6 @@ export async function addToTeam(input: {
     email: input.email?.trim().toLowerCase() || null,
     phone: input.phone?.trim() || null,
     address: input.address?.trim() || null,
-    department_id: assignment.departmentId,
-    position_id: assignment.positionId,
     manager_id: assignment.managerId,
     employee_code: employeeCode,
     employment_type: employmentType,
@@ -304,12 +418,20 @@ export async function addToTeam(input: {
     throw new Error('Could not add them');
   }
 
+  try {
+    await writeAssignment(who.studioId, data.id, assignment.departmentIds, assignment.positionIds);
+  } catch (failure) {
+    /* A member with no memberships written is not half-added: take the row back. */
+    await db.from('people').delete().eq('id', data.id).eq('studio_id', who.studioId);
+    throw failure;
+  }
+
   await db.from('events').insert({
     studio_id: who.studioId, subject_type: 'person', subject_id: data.id,
     action: 'joined', actor_id: who.personId,
     payload: {
       name, employee_code: employeeCode,
-      department_id: assignment.departmentId, position_id: assignment.positionId,
+      department_ids: assignment.departmentIds, position_ids: assignment.positionIds,
     },
   });
 
@@ -383,8 +505,13 @@ export async function amendMember(input: {
   email?: string | null;
   phone?: string | null;
   address?: string | null;
-  departmentId?: string | null;
-  positionId?: string | null;
+  /**
+   * The member's whole department and position memberships. Provided means
+   * "these, exactly" — an empty list clears them. Omitted leaves the
+   * recorded memberships standing, so a manager-only change never disturbs them.
+   */
+  departmentIds?: string[];
+  positionIds?: string[];
   managerId?: string | null;
   employmentType?: EmploymentType | null;
   joinedOn?: string | null;
@@ -420,42 +547,40 @@ export async function amendMember(input: {
   }
 
   /*
-   * Assignment is validated as a whole, against the current row: changing
-   * the department under an existing position would leave the position
-   * pointing at another department, so the position clears with it unless
-   * a matching one was chosen in the same breath.
+   * Memberships are validated as a whole set. A provided list replaces the
+   * recorded one; whichever list was not provided stands as recorded, and
+   * every held position's department joins the department set.
    */
-  if (input.departmentId !== undefined || input.positionId !== undefined || input.managerId !== undefined) {
-    const { data: current } = await db.from('people')
-      .select('department_id, position_id')
-      .eq('id', input.personId).eq('studio_id', who.studioId)
-      .maybeSingle();
-    const currentRow = (current ?? {}) as { department_id?: string | null; position_id?: string | null };
-
-    const departmentId = input.departmentId !== undefined ? input.departmentId : currentRow.department_id ?? null;
-    let positionId = input.positionId !== undefined ? input.positionId : currentRow.position_id ?? null;
-    const managerId = input.managerId !== undefined ? input.managerId : undefined;
-
-    if (input.departmentId !== undefined && input.positionId === undefined && positionId) {
-      const { data: pos } = await db.from('positions')
-        .select('department_id')
-        .eq('id', positionId).eq('studio_id', who.studioId)
-        .maybeSingle();
-      const posRow = pos as { department_id: string } | null;
-      if (posRow && posRow.department_id !== departmentId) positionId = null;
+  const membershipsProvided = input.departmentIds !== undefined || input.positionIds !== undefined;
+  let resolvedMemberships: { departmentIds: string[]; positionIds: string[] } | undefined;
+  if (membershipsProvided || input.managerId !== undefined) {
+    let departmentIds = input.departmentIds;
+    let positionIds = input.positionIds;
+    if (membershipsProvided) {
+      const employee = await employeeOf(who.studioId, input.personId);
+      if (!employee) throw new Error('Team member not found.');
+      if (departmentIds === undefined || positionIds === undefined) {
+        const current = await currentMembershipIds(who.studioId, input.personId);
+        departmentIds ??= current.departmentIds;
+        positionIds ??= current.positionIds;
+      }
     }
 
     const assignment = await validateAssignment(
       who.studioId,
-      { departmentId, positionId, managerId },
+      { departmentIds: departmentIds ?? [], positionIds: positionIds ?? [], managerId: input.managerId },
       input.personId,
     );
-    patch.department_id = assignment.departmentId;
-    patch.position_id = assignment.positionId;
-    if (managerId !== undefined) patch.manager_id = assignment.managerId;
+    if (input.managerId !== undefined) patch.manager_id = assignment.managerId;
+    if (membershipsProvided) {
+      resolvedMemberships = {
+        departmentIds: assignment.departmentIds,
+        positionIds: assignment.positionIds,
+      };
+    }
   }
 
-  if (Object.keys(patch).length === 0) return;
+  if (Object.keys(patch).length === 0 && !resolvedMemberships) return;
 
   if (typeof patch.email === 'string' && patch.email && !patch.email.includes('@')) {
     throw new Error('That is not an email address');
@@ -466,22 +591,126 @@ export async function amendMember(input: {
    * clients in the same table, and this endpoint must not become a way to
    * edit one of them from the team page.
    */
-  const { error } = await db.from('people')
-    .update(patch)
-    .eq('id', input.personId).eq('studio_id', who.studioId)
-    .not('joined_at', 'is', null);
+  if (Object.keys(patch).length > 0) {
+    const { error } = await db.from('people')
+      .update(patch)
+      .eq('id', input.personId).eq('studio_id', who.studioId)
+      .not('joined_at', 'is', null);
 
-  if (error) {
-    console.error('Could not change that team member:', error);
-    throw new Error('Could not save that');
+    if (error) {
+      console.error('Could not change that team member:', error);
+      throw new Error('Could not save that');
+    }
+  }
+
+  if (resolvedMemberships) {
+    await writeAssignment(
+      who.studioId, input.personId,
+      resolvedMemberships.departmentIds, resolvedMemberships.positionIds,
+    );
   }
 
   await db.from('events').insert({
     studio_id: who.studioId, subject_type: 'person', subject_id: input.personId,
-    action: 'amended', actor_id: who.personId, payload: patch,
+    action: 'amended', actor_id: who.personId,
+    payload: {
+      ...patch,
+      ...(resolvedMemberships
+        ? { department_ids: resolvedMemberships.departmentIds, position_ids: resolvedMemberships.positionIds }
+        : {}),
+    },
   });
 
   revalidatePath('/team');
+  revalidatePath(`/team/${input.personId}`);
+  revalidatePath('/bookings');
+}
+
+/**
+ * Add a department to a member's memberships, keeping every department and
+ * position already recorded. Joining is additive: it never moves somebody
+ * out of anywhere, which is what department assignment used to do.
+ */
+export async function assignDepartment(input: { personId: string; departmentId: string }): Promise<void> {
+  const who = await whoIsAsking();
+  if (!who) throw new Error('Sign in first');
+  requirePeopleManager(who.systemRole);
+  if (!(await employeeOf(who.studioId, input.personId))) throw new Error('Team member not found.');
+
+  const current = await currentMembershipIds(who.studioId, input.personId);
+  const assignment = await validateAssignment(
+    who.studioId,
+    { departmentIds: [...current.departmentIds, input.departmentId], positionIds: current.positionIds },
+    input.personId,
+  );
+  await writeAssignment(who.studioId, input.personId, assignment.departmentIds, assignment.positionIds);
+
+  await db.from('events').insert({
+    studio_id: who.studioId, subject_type: 'person', subject_id: input.personId,
+    action: 'amended', actor_id: who.personId,
+    payload: { department_ids: assignment.departmentIds, position_ids: assignment.positionIds },
+  });
+
+  revalidatePath('/team');
+  revalidatePath(`/team/${input.personId}`);
+  revalidatePath('/bookings');
+}
+
+/**
+ * Add a position to a member's holdings. The position's department joins
+ * their departments; nothing they already hold is given up.
+ */
+export async function assignPosition(input: { personId: string; positionId: string }): Promise<void> {
+  const who = await whoIsAsking();
+  if (!who) throw new Error('Sign in first');
+  requirePeopleManager(who.systemRole);
+  if (!(await employeeOf(who.studioId, input.personId))) throw new Error('Team member not found.');
+
+  const current = await currentMembershipIds(who.studioId, input.personId);
+  const assignment = await validateAssignment(
+    who.studioId,
+    { departmentIds: current.departmentIds, positionIds: [...current.positionIds, input.positionId] },
+    input.personId,
+  );
+  await writeAssignment(who.studioId, input.personId, assignment.departmentIds, assignment.positionIds);
+
+  await db.from('events').insert({
+    studio_id: who.studioId, subject_type: 'person', subject_id: input.personId,
+    action: 'amended', actor_id: who.personId,
+    payload: { department_ids: assignment.departmentIds, position_ids: assignment.positionIds },
+  });
+
+  revalidatePath('/team');
+  revalidatePath(`/team/${input.personId}`);
+  revalidatePath('/bookings');
+}
+
+/** Give up one held position. Departments and other positions stand. */
+export async function removePosition(input: { personId: string; positionId: string }): Promise<void> {
+  const who = await whoIsAsking();
+  if (!who) throw new Error('Sign in first');
+  requirePeopleManager(who.systemRole);
+  if (!(await employeeOf(who.studioId, input.personId))) throw new Error('Team member not found.');
+
+  const current = await currentMembershipIds(who.studioId, input.personId);
+  const assignment = await validateAssignment(
+    who.studioId,
+    {
+      departmentIds: current.departmentIds,
+      positionIds: current.positionIds.filter((id) => id !== input.positionId),
+    },
+    input.personId,
+  );
+  await writeAssignment(who.studioId, input.personId, assignment.departmentIds, assignment.positionIds);
+
+  await db.from('events').insert({
+    studio_id: who.studioId, subject_type: 'person', subject_id: input.personId,
+    action: 'amended', actor_id: who.personId,
+    payload: { department_ids: assignment.departmentIds, position_ids: assignment.positionIds },
+  });
+
+  revalidatePath('/team');
+  revalidatePath(`/team/${input.personId}`);
   revalidatePath('/bookings');
 }
 
@@ -512,7 +741,13 @@ export async function readMember(personId: string): Promise<TeamMember | null> {
   }
   if (!data) return null;
 
-  return memberOf(data as unknown as MemberRow, today, await orgDayHours(who.studioId));
+  const row = data as unknown as MemberRow;
+  const memberships = await membershipsOf(who.studioId, [row.id]);
+  return memberOf(
+    row, today, await orgDayHours(who.studioId),
+    memberships.departmentsByPerson.get(row.id) ?? [],
+    memberships.positionsByPerson.get(row.id) ?? [],
+  );
 }
 
 /** One booking somebody is on, for their own page. */
@@ -584,13 +819,16 @@ export async function departments(): Promise<Department[]> {
   const who = await whoIsAsking();
   if (!who) return [];
 
-  const [{ data, error }, { data: peopleData }] = await Promise.all([
+  const [{ data, error }, { data: linksData }, { data: activeData }] = await Promise.all([
     db.from('departments')
       .select('id, name, description, head_person_id, status, head:people!departments_head_person_id_fkey(name)')
       .eq('studio_id', who.studioId)
       .order('name', { ascending: true }),
+    db.from('people_departments')
+      .select('department_id, person_id')
+      .eq('studio_id', who.studioId),
     db.from('people')
-      .select('department_id')
+      .select('id')
       .eq('studio_id', who.studioId)
       .not('joined_at', 'is', null)
       .is('left_at', null),
@@ -601,9 +839,12 @@ export async function departments(): Promise<Department[]> {
     return [];
   }
 
+  const activeIds = new Set(((activeData ?? []) as { id: string }[]).map((p) => p.id));
   const counts = new Map<string, number>();
-  for (const row of (peopleData ?? []) as { department_id: string | null }[]) {
-    if (row.department_id) counts.set(row.department_id, (counts.get(row.department_id) ?? 0) + 1);
+  for (const row of (linksData ?? []) as { department_id: string; person_id: string }[]) {
+    if (activeIds.has(row.person_id)) {
+      counts.set(row.department_id, (counts.get(row.department_id) ?? 0) + 1);
+    }
   }
 
   return ((data ?? []) as unknown as DepartmentRow[]).map((row) => ({
@@ -711,13 +952,21 @@ export async function setDepartmentStatus(input: { id: string; status: 'active' 
   requirePeopleManager(who.systemRole);
 
   if (input.status === 'inactive') {
-    const { count } = await db.from('people')
-      .select('id', { count: 'exact', head: true })
-      .eq('studio_id', who.studioId)
-      .eq('department_id', input.id)
-      .not('joined_at', 'is', null)
-      .is('left_at', null);
-    if ((count ?? 0) > 0) {
+    const [{ data: links }, { data: activePeople }] = await Promise.all([
+      db.from('people_departments')
+        .select('person_id')
+        .eq('studio_id', who.studioId)
+        .eq('department_id', input.id),
+      db.from('people')
+        .select('id')
+        .eq('studio_id', who.studioId)
+        .not('joined_at', 'is', null)
+        .is('left_at', null),
+    ]);
+    const activeIds = new Set(((activePeople ?? []) as { id: string }[]).map((p) => p.id));
+    const count = ((links ?? []) as { person_id: string }[])
+      .filter((row) => activeIds.has(row.person_id)).length;
+    if (count > 0) {
       throw new Error(
         `${count} active employee${count === 1 ? ' is' : 's are'} still assigned to this department. Reassign ${count === 1 ? 'them' : 'them'} first.`,
       );
@@ -750,13 +999,16 @@ export async function positions(): Promise<Position[]> {
   const who = await whoIsAsking();
   if (!who) return [];
 
-  const [{ data, error }, { data: peopleData }] = await Promise.all([
+  const [{ data, error }, { data: linksData }, { data: activeData }] = await Promise.all([
     db.from('positions')
       .select('id, department_id, title, description, status, department:departments(name)')
       .eq('studio_id', who.studioId)
       .order('title', { ascending: true }),
+    db.from('people_positions')
+      .select('position_id, person_id')
+      .eq('studio_id', who.studioId),
     db.from('people')
-      .select('position_id')
+      .select('id')
       .eq('studio_id', who.studioId)
       .not('joined_at', 'is', null)
       .is('left_at', null),
@@ -767,9 +1019,12 @@ export async function positions(): Promise<Position[]> {
     return [];
   }
 
+  const activeIds = new Set(((activeData ?? []) as { id: string }[]).map((p) => p.id));
   const counts = new Map<string, number>();
-  for (const row of (peopleData ?? []) as { position_id: string | null }[]) {
-    if (row.position_id) counts.set(row.position_id, (counts.get(row.position_id) ?? 0) + 1);
+  for (const row of (linksData ?? []) as { position_id: string; person_id: string }[]) {
+    if (activeIds.has(row.person_id)) {
+      counts.set(row.position_id, (counts.get(row.position_id) ?? 0) + 1);
+    }
   }
 
   return ((data ?? []) as unknown as PositionRow[]).map((row) => ({
@@ -848,13 +1103,21 @@ export async function updatePosition(input: {
   if (!nextTitle) throw new Error('Give the position a title.');
 
   if (input.departmentId && input.departmentId !== currentRow.department_id) {
-    const { count } = await db.from('people')
-      .select('id', { count: 'exact', head: true })
-      .eq('studio_id', who.studioId)
-      .eq('position_id', input.id)
-      .not('joined_at', 'is', null)
-      .is('left_at', null);
-    if ((count ?? 0) > 0) {
+    const [{ data: holders }, { data: activePeople }] = await Promise.all([
+      db.from('people_positions')
+        .select('person_id')
+        .eq('studio_id', who.studioId)
+        .eq('position_id', input.id),
+      db.from('people')
+        .select('id')
+        .eq('studio_id', who.studioId)
+        .not('joined_at', 'is', null)
+        .is('left_at', null),
+    ]);
+    const activeIds = new Set(((activePeople ?? []) as { id: string }[]).map((p) => p.id));
+    const count = ((holders ?? []) as { person_id: string }[])
+      .filter((row) => activeIds.has(row.person_id)).length;
+    if (count > 0) {
       throw new Error('Employees hold this position. Reassign their positions before moving it to another department.');
     }
     const department = await belongsToStudio('departments', who.studioId, input.departmentId);

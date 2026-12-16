@@ -9,7 +9,7 @@ import {
   type AttendanceRecord, type AttendanceStatus, type DayStanding,
   type WorkingWeek,
 } from './shape';
-import { departments, orgDayHours, team, teamActivity } from './actions';
+import { departments, membershipsOf, orgDayHours, team, teamActivity } from './actions';
 
 /**
  * Attendance: schedules, recording, corrections and history.
@@ -97,9 +97,9 @@ export type AttendanceRow = {
   personId: string;
   name: string;
   employeeCode: string | null;
-  departmentId: string | null;
-  departmentName: string | null;
-  positionTitle: string | null;
+  departmentIds: string[];
+  departmentNames: string | null;
+  positionTitles: string | null;
   scheduledStart: string | null;
   checkInAt: string | null;
   checkOutAt: string | null;
@@ -111,15 +111,17 @@ export type AttendanceRow = {
 
 type EmployeeRow = {
   id: string; name: string; employee_code: string | null;
-  department_id: string | null; suspended_at: string | null;
+  suspended_at: string | null;
   working_days: number[] | null;
-  department: { name: string } | null;
-  position: { title: string } | null;
 };
 
-const EMPLOYEE_SELECT =
-  'id, name, employee_code, department_id, suspended_at, working_days, '
-  + 'department:departments!people_department_id_fkey(name), position:positions!people_position_id_fkey(title)';
+const EMPLOYEE_SELECT = 'id, name, employee_code, suspended_at, working_days';
+
+/** A member's departments and position titles as joined display names. */
+function joinedNames(names: (string | null)[]): string | null {
+  const present = names.filter((n): n is string => Boolean(n));
+  return present.length > 0 ? present.join(', ') : null;
+}
 
 async function employeesOf(studioId: string, date: string): Promise<EmployeeRow[]> {
   const { data, error } = await db.from('people')
@@ -168,18 +170,23 @@ export async function attendanceForDate(
   const canRecord = canRecordAttendance(who.systemRole as never);
   const studioHours = await orgDayHours(who.studioId);
 
+  const memberships = await membershipsOf(who.studioId, employees.map((e) => e.id));
+
   return employees
-    .filter((e) => !opts.departmentId || e.department_id === opts.departmentId)
+    .filter((e) => !opts.departmentId
+      || (memberships.departmentsByPerson.get(e.id) ?? []).some((d) => d.id === opts.departmentId))
     .map((employee) => {
       const week = workingWeek(employee.working_days, studioHours);
       const record = byPerson.get(employee.id) ?? null;
+      const departmentsOf = memberships.departmentsByPerson.get(employee.id) ?? [];
+      const positionsOf = memberships.positionsByPerson.get(employee.id) ?? [];
       return {
         personId: employee.id,
         name: employee.name,
         employeeCode: employee.employee_code,
-        departmentId: employee.department_id,
-        departmentName: employee.department?.name ?? null,
-        positionTitle: employee.position?.title ?? null,
+        departmentIds: departmentsOf.map((d) => d.id),
+        departmentNames: joinedNames(departmentsOf.map((d) => d.name)),
+        positionTitles: joinedNames(positionsOf.map((p) => p.title)),
         scheduledStart: week ? hoursOn(week, date)?.startTime ?? null : null,
         checkInAt: record?.checkInAt ?? null,
         checkOutAt: record?.checkOutAt ?? null,
@@ -428,7 +435,7 @@ export type AttendanceHistoryRow = {
   id: string;
   personId: string;
   personName: string;
-  departmentName: string | null;
+  departmentNames: string | null;
   date: string;
   checkInAt: string | null;
   checkOutAt: string | null;
@@ -447,7 +454,7 @@ export async function attendanceHistory(input: {
 
   let query = db.from('attendances')
     .select('id, person_id, work_date, check_in_at, check_out_at, status, '
-      + 'person:people!attendances_person_id_fkey(name, department_id, department:departments!people_department_id_fkey(name))')
+      + 'person:people!attendances_person_id_fkey(name)')
     .eq('studio_id', who.studioId)
     .gte('work_date', input.from)
     .lte('work_date', input.to)
@@ -463,17 +470,26 @@ export async function attendanceHistory(input: {
     return [];
   }
 
-  return ((data ?? []) as unknown as {
+  const historyRows = (data ?? []) as unknown as {
     id: string; person_id: string; work_date: string;
     check_in_at: string | null; check_out_at: string | null; status: AttendanceStatus;
-    person: { name: string; department_id: string | null; department: { name: string } | null } | null;
-  }[])
-    .filter((row) => !input.departmentId || row.person?.department_id === input.departmentId)
+    person: { name: string } | null;
+  }[];
+  const memberships = await membershipsOf(
+    who.studioId,
+    [...new Set(historyRows.map((row) => row.person_id))],
+  );
+
+  return historyRows
+    .filter((row) => !input.departmentId
+      || (memberships.departmentsByPerson.get(row.person_id) ?? []).some((d) => d.id === input.departmentId))
     .map((row) => ({
       id: row.id,
       personId: row.person_id,
       personName: row.person?.name ?? 'Employee',
-      departmentName: row.person?.department?.name ?? null,
+      departmentNames: joinedNames(
+        (memberships.departmentsByPerson.get(row.person_id) ?? []).map((d) => d.name),
+      ),
       date: row.work_date,
       checkInAt: row.check_in_at,
       checkOutAt: row.check_out_at,
@@ -485,7 +501,7 @@ export type MonthlySummaryRow = {
   personId: string;
   name: string;
   employeeCode: string | null;
-  departmentName: string | null;
+  departmentNames: string | null;
   /** The schedule in force, as a pattern — null reads as "No schedule" beside the counts it explains. */
   schedulePattern: string | null;
   summary: ReturnType<typeof monthlySummary>;
@@ -512,6 +528,7 @@ export async function monthlySummaries(month: string): Promise<MonthlySummaryRow
   const rows = (peopleData ?? []) as unknown as (EmployeeRow & {
     joined_at: string; left_at: string | null;
   })[];
+  const memberships = await membershipsOf(who.studioId, rows.map((p) => p.id));
   const today = todayIn(await orgTimezone(who.studioId));
   const studioHours = await orgDayHours(who.studioId);
 
@@ -521,7 +538,9 @@ export async function monthlySummaries(month: string): Promise<MonthlySummaryRow
       personId: person.id,
       name: person.name,
       employeeCode: person.employee_code,
-      departmentName: person.department?.name ?? null,
+      departmentNames: joinedNames(
+        (memberships.departmentsByPerson.get(person.id) ?? []).map((d) => d.name),
+      ),
       schedulePattern: saySchedule(workingWeek(person.working_days, studioHours)),
       summary: monthlySummary({
         week: workingWeek(person.working_days, studioHours),

@@ -22,8 +22,14 @@ export function PickCrew({ team, staffing, onChange, disabled, start }: {
             <div className="q-onit" key={mate.personId}>
               <span className="q-stack q-stack-xs">
                 <strong className="q-strong">{mate.name}</strong>
-                {mate.position
-                  ? <PositionTag position={mate.position} tint={tintForPosition(tints, mate.position)} />
+                {mate.positions.length > 0
+                  ? (
+                    <span className="q-row q-row-sm">
+                      {mate.positions.map((title) => (
+                        <PositionTag key={title} position={title} tint={tintForPosition(tints, title)} />
+                      ))}
+                    </span>
+                  )
                   : <span className="q-meta">No position given</span>}
               </span>
               <button

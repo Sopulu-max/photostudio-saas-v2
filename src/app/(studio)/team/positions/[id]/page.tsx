@@ -5,7 +5,7 @@ import { PersonAvatar } from '@/components/PersonAvatar';
 import { whoIsAsking } from '@/weave/studio';
 import { departments, positions, team } from '@/weave/team/actions';
 import { avatarUrls } from '@/weave/people/avatarStorage';
-import { canManagePeople, employmentStatusOf } from '@/weave/team/shape';
+import { canManagePeople, departmentNamesOf, employmentStatusOf } from '@/weave/team/shape';
 import { EmploymentStatusTag } from '../../PeopleRegister';
 import { PositionAssignForm, PositionForm, PositionRemoveButton, PositionStatusButton } from '../PositionForm';
 
@@ -27,9 +27,9 @@ export default async function PositionPage({
   const faces = await avatarUrls(who.studioId, members.map((m) => m.avatarPath));
   const faceOf = (m: (typeof members)[number]) => (m.avatarPath ? faces.get(m.avatarPath) ?? null : null);
   const canManage = canManagePeople(who.systemRole as never);
-  const holders = members.filter((m) => m.positionId === position.id);
+  const holders = members.filter((m) => m.positions.some((p) => p.id === position.id));
   const assignable = members
-    .filter((m) => employmentStatusOf(m) === 'active' && m.positionId !== position.id)
+    .filter((m) => employmentStatusOf(m) === 'active' && !m.positions.some((p) => p.id === position.id))
     .map((m) => ({ id: m.id, name: m.name }));
 
   const readings = [
@@ -74,7 +74,6 @@ export default async function PositionPage({
           {canManage && (
             <PositionAssignForm
               positionId={position.id}
-              departmentId={position.departmentId}
               departmentName={position.departmentName}
               employees={assignable}
             />
@@ -90,12 +89,12 @@ export default async function PositionPage({
                     <PersonAvatar name={member.name} url={faceOf(member)} />
                     <span className="q-dash-team-meta">
                       <strong>{member.name}</strong>
-                      <span>{member.departmentName ?? 'Unassigned'}</span>
+                      <span>{departmentNamesOf(member) ?? 'Unassigned'}</span>
                     </span>
                     <EmploymentStatusTag member={member} />
                     <ArrowUpRight size={14} aria-hidden="true" />
                   </Link>
-                  {canManage && <PositionRemoveButton personId={member.id} />}
+                  {canManage && <PositionRemoveButton personId={member.id} positionId={position.id} />}
                 </li>
               ))}
             </ul>

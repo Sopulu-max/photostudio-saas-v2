@@ -21,16 +21,42 @@ import { whoIsAsking } from '@/weave/studio';
 export type Mate = {
   personId: string;
   name: string;
-  /** Their configured position title. Null until one is assigned. */
-  position: string | null;
+  /** Their configured position titles, in the order taken. Empty until one is held. */
+  positions: string[];
 };
 
 /** Somebody who IS on a booking. The role comes with them, off their record. */
 export type OnIt = Mate;
 
+/** Position titles by person, in the order the positions were taken. */
+async function titlesByPerson(studioId: string, personIds: string[]): Promise<Map<string, string[]>> {
+  const byPerson = new Map<string, string[]>();
+  if (personIds.length === 0) return byPerson;
+  const { data, error } = await db.from('people_positions')
+    .select('person_id, position:positions(title)')
+    .eq('studio_id', studioId)
+    .in('person_id', personIds)
+    .order('created_at', { ascending: true });
+  if (error) {
+    console.error('Failed to read team positions:', error);
+    return byPerson;
+  }
+  for (const row of (data ?? []) as unknown as {
+    person_id: string; position: { title: string } | null;
+  }[]) {
+    const title = row.position?.title;
+    if (!title) continue;
+    const list = byPerson.get(row.person_id) ?? [];
+    /* One tag per title on a crew line, however many departments confer it. */
+    if (!list.includes(title)) list.push(title);
+    byPerson.set(row.person_id, list);
+  }
+  return byPerson;
+}
+
 async function teamOf(studioId: string): Promise<Mate[]> {
   const { data, error } = await db.from('people')
-    .select('id, name, position:positions(title)')
+    .select('id, name')
     .eq('studio_id', studioId)
     .not('joined_at', 'is', null)
     .is('left_at', null)
@@ -41,12 +67,10 @@ async function teamOf(studioId: string): Promise<Mate[]> {
     console.error('Failed to read the team:', error);
     return [];
   }
-  return ((data ?? []) as unknown as {
-    id: string; name: string;
-    position: { title: string } | null;
-  }[])
-    /* A configured position supersedes the legacy free-text role. */
-    .map((p) => ({ personId: p.id, name: p.name, position: p.position?.title ?? null }));
+  const people = (data ?? []) as unknown as { id: string; name: string }[];
+  const titles = await titlesByPerson(studioId, people.map((p) => p.id));
+  /* Configured positions supersede the legacy free-text role. */
+  return people.map((p) => ({ personId: p.id, name: p.name, positions: titles.get(p.id) ?? [] }));
 }
 
 /** Who works here. For a booking that does not exist yet. */
@@ -62,7 +86,7 @@ export async function crewFor(bookingId: string): Promise<OnIt[]> {
   if (!who) return [];
 
   const { data, error } = await db.from('crew')
-    .select('person_id, person:people(name, position:positions(title))')
+    .select('person_id, person:people(name)')
     .eq('studio_id', who.studioId)
     .eq('booking_id', bookingId)
     .order('created_at', { ascending: true });
@@ -72,13 +96,15 @@ export async function crewFor(bookingId: string): Promise<OnIt[]> {
     return [];
   }
 
-  return ((data ?? []) as unknown as {
+  const rows = (data ?? []) as unknown as {
     person_id: string;
-    person: { name: string; position: { title: string } | null } | null;
-  }[]).map((row) => ({
+    person: { name: string } | null;
+  }[];
+  const titles = await titlesByPerson(who.studioId, rows.map((row) => row.person_id));
+  return rows.map((row) => ({
     personId: row.person_id,
     name: row.person?.name ?? 'Somebody',
-    position: row.person?.position?.title ?? null,
+    positions: titles.get(row.person_id) ?? [],
   }));
 }
 

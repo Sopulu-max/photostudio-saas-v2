@@ -61,8 +61,8 @@ export default async function MembersPage() {
                     />
                     {!isOwner && <span className="q-sr">{saySystemRole(member.systemRole)}</span>}
                   </td>
-                  <td>{member.departmentName ?? 'Unassigned'}</td>
-                  <td>{member.positionTitle ?? 'No position'}</td>
+                  <td>{member.departmentNames.join(', ') || 'Unassigned'}</td>
+                  <td>{member.positionTitles.join(', ') || 'No position'}</td>
                   <td>
                     <span className="q-team-status" data-status={member.employmentStatus}>
                       {sayEmploymentStatus(member.employmentStatus)}

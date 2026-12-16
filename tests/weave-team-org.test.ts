@@ -54,14 +54,16 @@ it('organises employees into departments and positions, and records attendance w
 
   const { id: employeeId } = await addToTeam({
     name: 'Adaeze Okafor', email: 'ada@example.com', phone: '0801',
-    departmentId, positionId, employmentType: 'full-time', joinedOn: '2026-02-01',
+    departmentIds: [departmentId], positionIds: [positionId],
+    employmentType: 'full-time', joinedOn: '2026-02-01',
   });
 
   const employee = await readMember(employeeId);
   expect(employee).toMatchObject({
-    employeeCode: 'EMP-002', departmentName: 'Photography',
-    positionTitle: 'Photographer', employmentType: 'full-time', systemRole: 'staff',
+    employeeCode: 'EMP-002', employmentType: 'full-time', systemRole: 'staff',
   });
+  expect(employee?.departments).toEqual([{ id: departmentId, name: 'Photography' }]);
+  expect(employee?.positions).toEqual([{ id: positionId, title: 'Photographer', departmentId }]);
 
   await expect(amendMember({ personId: employeeId, managerId: employeeId }))
     .rejects.toThrow('cannot report to themselves');
@@ -82,7 +84,7 @@ it('organises employees into departments and positions, and records attendance w
 
   const monday = await attendanceForDate('2026-12-07');
   expect(monday.find((r) => r.personId === employeeId)).toMatchObject({
-    status: 'late', scheduledStart: '08:00', departmentName: 'Photography',
+    status: 'late', scheduledStart: '08:00', departmentNames: 'Photography',
   });
 
   // Changing a recorded day without a reason is refused; with one, the

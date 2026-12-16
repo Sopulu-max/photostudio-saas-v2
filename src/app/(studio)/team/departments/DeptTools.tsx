@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import { amendMember, setDepartmentStatus } from '@/weave/team/actions';
+import { assignDepartment, setDepartmentStatus } from '@/weave/team/actions';
 import type { OrgStatus } from '@/weave/team/shape';
 
 export function DeptAssignForm({ departmentId, employees }: {
@@ -24,7 +24,7 @@ export function DeptAssignForm({ departmentId, employees }: {
     }
     start(async () => {
       try {
-        await amendMember({ personId, departmentId, positionId: null });
+        await assignDepartment({ personId, departmentId });
         router.refresh();
       } catch (err) {
         setProblem(err instanceof Error ? err.message : 'That did not work');

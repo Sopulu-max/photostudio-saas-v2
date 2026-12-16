@@ -15,6 +15,6 @@ import type { OnIt } from './actions';
 export function sayCrew(crew: OnIt[]): string {
   if (crew.length === 0) return 'Nobody on it';
   return crew
-    .map((m) => (m.position ? `${m.name} — ${m.position}` : m.name))
+    .map((m) => (m.positions.length > 0 ? `${m.name} — ${m.positions.join(', ')}` : m.name))
     .join(', ');
 }

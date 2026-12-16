@@ -14,7 +14,7 @@ import { buildWorkQueue, sayToday } from '@/weave/dashboard/shape';
 import { money } from '@/weave/store/shape';
 import { whoIsAsking } from '@/weave/studio';
 import { team } from '@/weave/team/actions';
-import { sayLoad, worksHere } from '@/weave/team/shape';
+import { positionTitlesOf, sayLoad, worksHere } from '@/weave/team/shape';
 import { ActivityBarsChart, BookingsBreakdown, OccasionBreakdown, RevenueTrendChart } from './DashboardCharts';
 import { DashboardSection } from './DashboardSection';
 import { DashboardWorkTable } from './DashboardWorkTable';
@@ -188,7 +188,7 @@ export default async function DashboardPage({ searchParams }: {
                       <PersonAvatar name={member.name} url={faces.get(member.avatarPath ?? '') ?? null} />
                       <span className="q-dash-team-meta">
                         <strong>{member.name}</strong>
-                        <span>{member.positionTitle ?? 'No position'}</span>
+                        <span>{positionTitlesOf(member) ?? 'No position'}</span>
                       </span>
                       <span className="q-dash-team-load">{sayLoad(member)}</span>
                       <ArrowUpRight size={14} aria-hidden="true" />

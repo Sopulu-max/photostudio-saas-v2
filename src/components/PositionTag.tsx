@@ -7,12 +7,14 @@
  * the colour tells types apart at a glance without becoming a key anyone
  * must learn. The studio's title is shown exactly as configured.
  */
-export function positionTintMap(mates: readonly { position: string | null }[]): Map<string, number> {
+export function positionTintMap(mates: readonly { positions: readonly string[] }[]): Map<string, number> {
   const tints = new Map<string, number>();
-  for (const { position } of mates) {
-    const key = position?.trim().toLowerCase();
-    if (!key || tints.has(key)) continue;
-    tints.set(key, tints.size % 8);
+  for (const { positions } of mates) {
+    for (const position of positions) {
+      const key = position.trim().toLowerCase();
+      if (!key || tints.has(key)) continue;
+      tints.set(key, tints.size % 8);
+    }
   }
   return tints;
 }

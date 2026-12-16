@@ -71,8 +71,14 @@ export function Crew({ bookingId, onIt, team: roster }: {
               <span className="q-stack q-stack-xs">
                 {/* The studio's own spelling, of the name and of the position. */}
                 <strong className="q-strong">{mate.name}</strong>
-                {mate.position
-                  ? <PositionTag position={mate.position} tint={tintForPosition(tints, mate.position)} />
+                {mate.positions.length > 0
+                  ? (
+                    <span className="q-row q-row-sm">
+                      {mate.positions.map((title) => (
+                        <PositionTag key={title} position={title} tint={tintForPosition(tints, title)} />
+                      ))}
+                    </span>
+                  )
                   : <span className="q-meta">No position given</span>}
               </span>
               <button

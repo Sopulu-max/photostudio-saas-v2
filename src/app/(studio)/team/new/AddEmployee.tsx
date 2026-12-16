@@ -22,11 +22,32 @@ export function AddEmployee({ departments, positions, managers, defaultDays, can
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
   const [working, start] = useTransition();
-  const [departmentId, setDepartmentId] = useState('');
+  const [departmentIds, setDepartmentIds] = useState<string[]>([]);
+  const [positionIds, setPositionIds] = useState<string[]>([]);
 
-  const positionOptions = departmentId
-    ? positions.filter((p) => p.departmentId === departmentId)
+  /* Positions on offer follow the departments ticked; with none ticked, all are. */
+  const positionOptions = departmentIds.length > 0
+    ? positions.filter((p) => departmentIds.includes(p.departmentId))
     : positions;
+
+  function toggleDepartment(id: string, checked: boolean) {
+    setDepartmentIds((current) => (checked ? [...current, id] : current.filter((d) => d !== id)));
+    if (!checked) {
+      setPositionIds((current) => current.filter((pid) => {
+        const held = positions.find((p) => p.id === pid);
+        return held && held.departmentId !== id;
+      }));
+    }
+  }
+
+  function togglePosition(position: { id: string; departmentId: string }, checked: boolean) {
+    setPositionIds((current) => (checked ? [...current, position.id] : current.filter((p) => p !== position.id)));
+    if (checked) {
+      setDepartmentIds((current) => (
+        current.includes(position.departmentId) ? current : [...current, position.departmentId]
+      ));
+    }
+  }
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -47,8 +68,8 @@ export function AddEmployee({ departments, positions, managers, defaultDays, can
           email: String(form.get('email') ?? ''),
           phone: String(form.get('phone') ?? ''),
           address: String(form.get('address') ?? ''),
-          departmentId: String(form.get('departmentId') ?? '') || null,
-          positionId: String(form.get('positionId') ?? '') || null,
+          departmentIds,
+          positionIds,
           managerId: String(form.get('managerId') ?? '') || null,
           employmentType: (String(form.get('employmentType') ?? '') || null) as EmploymentType | null,
           joinedOn: String(form.get('joinedOn') ?? '') || null,
@@ -100,28 +121,38 @@ export function AddEmployee({ departments, positions, managers, defaultDays, can
       <section className="q-card q-stack q-stack-sm" aria-labelledby="new-employment-heading">
         <h2 id="new-employment-heading" className="q-reading">Employment information</h2>
         <div className="q-people-form-grid">
-          <div className="q-field">
-            <label className="q-label" htmlFor="departmentId">Department</label>
-            <select
-              className="q-input" id="departmentId" name="departmentId" disabled={working}
-              value={departmentId}
-              onChange={(event) => setDepartmentId(event.target.value)}
-            >
-              <option value="">Unassigned</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
-            </select>
-          </div>
-          <div className="q-field">
-            <label className="q-label" htmlFor="positionId">Position</label>
-            <select className="q-input" id="positionId" name="positionId" disabled={working}>
-              <option value="">No position</option>
-              {positionOptions.map((p) => (
-                <option key={p.id} value={p.id}>{p.title}</option>
-              ))}
-            </select>
-          </div>
+          <fieldset className="q-field">
+            <legend className="q-label">Departments</legend>
+            {departments.length > 0 ? (
+              <span className="q-row q-row-sm" role="group" aria-label="Departments">
+                {departments.map((d) => (
+                  <label key={d.id} className="q-meta">
+                    <input
+                      type="checkbox" checked={departmentIds.includes(d.id)} disabled={working}
+                      onChange={(event) => toggleDepartment(d.id, event.target.checked)}
+                    />{' '}
+                    {d.name}
+                  </label>
+                ))}
+              </span>
+            ) : <span className="q-meta-sm">No departments</span>}
+          </fieldset>
+          <fieldset className="q-field">
+            <legend className="q-label">Positions</legend>
+            {positionOptions.length > 0 ? (
+              <span className="q-row q-row-sm" role="group" aria-label="Positions">
+                {positionOptions.map((p) => (
+                  <label key={p.id} className="q-meta">
+                    <input
+                      type="checkbox" checked={positionIds.includes(p.id)} disabled={working}
+                      onChange={(event) => togglePosition(p, event.target.checked)}
+                    />{' '}
+                    {p.title}
+                  </label>
+                ))}
+              </span>
+            ) : <span className="q-meta-sm">No positions</span>}
+          </fieldset>
           <div className="q-field">
             <label className="q-label" htmlFor="employmentType">Employment type</label>
             <select className="q-input" id="employmentType" name="employmentType" disabled={working} defaultValue="full-time">

@@ -15,7 +15,7 @@ import { applyPeopleFilters, filterPeople, type PeopleFilters } from '@/weave/te
 const member = (over: Partial<TeamMember> & { id: string; name: string }): TeamMember => ({
   email: null, phone: null, joinedAt: '2026-01-01T00:00:00Z', leftAt: null,
   avatarPath: null, booked: 0,
-  departmentId: null, departmentName: null, positionId: null, positionTitle: null,
+  departments: [], positions: [],
   managerId: null, managerName: null, employeeCode: null, employmentType: null,
   address: null, suspendedAt: null, systemRole: 'staff',
   workingDays: null, schedulePattern: null, ...over,
@@ -161,7 +161,11 @@ describe('the people directory filters', () => {
   });
 
   const rows = [
-    member({ id: 'a', name: 'Adaeze Okafor', departmentId: 'd1', departmentName: 'Photography', positionTitle: 'Photographer', employeeCode: 'EMP-001' }),
+    member({
+      id: 'a', name: 'Adaeze Okafor', employeeCode: 'EMP-001',
+      departments: [{ id: 'd1', name: 'Photography' }],
+      positions: [{ id: 'p1', title: 'Photographer', departmentId: 'd1' }],
+    }),
     member({ id: 'b', name: 'Bisi Ade', suspendedAt: '2026-12-01T00:00:00Z' }),
     member({ id: 'c', name: 'Chidi Obi', leftAt: '2026-06-01T00:00:00Z', employmentType: 'contract' }),
   ];
@@ -170,6 +174,21 @@ describe('the people directory filters', () => {
     expect(filterPeople(rows, filters({ query: 'emp-001' })).map((m) => m.id)).toEqual(['a']);
     expect(filterPeople(rows, filters({ departmentId: 'd1' })).map((m) => m.id)).toEqual(['a']);
     expect(filterPeople(rows, filters({ departmentId: 'none' })).map((m) => m.id)).toEqual(['b', 'c']);
+  });
+
+  it('finds a member through any of their departments and positions', () => {
+    const both = member({
+      id: 'd', name: 'Dual Role',
+      departments: [{ id: 'd1', name: 'Photography' }, { id: 'd2', name: 'Studio' }],
+      positions: [
+        { id: 'p1', title: 'Photographer', departmentId: 'd1' },
+        { id: 'p2', title: 'Receptionist', departmentId: 'd2' },
+      ],
+    });
+    expect(filterPeople([both], filters({ departmentId: 'd2' })).map((m) => m.id)).toEqual(['d']);
+    expect(filterPeople([both], filters({ positionId: 'p2' })).map((m) => m.id)).toEqual(['d']);
+    expect(filterPeople([both], filters({ departmentId: 'none' }))).toEqual([]);
+    expect(filterPeople([both], filters({ query: 'receptionist' })).map((m) => m.id)).toEqual(['d']);
   });
 
   it('filters by derived status and type', () => {

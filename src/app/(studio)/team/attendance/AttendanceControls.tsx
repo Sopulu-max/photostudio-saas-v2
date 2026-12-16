@@ -44,7 +44,7 @@ export function AttendanceRegister({ rows, date, today, canCorrect }: {
     const q = query.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter((r) =>
-      [r.name, r.employeeCode, r.departmentName, r.positionTitle]
+      [r.name, r.employeeCode, r.departmentNames, r.positionTitles]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
@@ -99,10 +99,10 @@ export function AttendanceRegister({ rows, date, today, canCorrect }: {
                 <td>
                   <Link className="q-dash-table-link q-plain-link" href={`/team/${row.personId}`}>
                     <strong>{row.name}</strong>
-                    <span>{row.positionTitle ?? row.employeeCode ?? ''}</span>
+                    <span>{row.positionTitles ?? row.employeeCode ?? ''}</span>
                   </Link>
                 </td>
-                <td>{row.departmentName ?? 'Unassigned'}</td>
+                <td>{row.departmentNames ?? 'Unassigned'}</td>
                 <td>{row.scheduledStart ?? '—'}</td>
                 <td>{clockOf(row.checkInAt)}</td>
                 <td>{clockOf(row.checkOutAt)}</td>

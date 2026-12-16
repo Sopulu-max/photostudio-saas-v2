@@ -13,6 +13,12 @@
  * own customer. `joined_at` is the whole of the difference.
  */
 
+/** A department a member belongs to, as read off their membership rows. */
+export type DepartmentRef = { id: string; name: string | null };
+
+/** A position a member holds. The position's own department rides along. */
+export type PositionRef = { id: string; title: string | null; departmentId: string };
+
 export type TeamMember = {
   id: string;
   name: string;
@@ -26,10 +32,10 @@ export type TeamMember = {
    *  undated ones, because a booking nobody has put a day to is still work
    *  somebody is carrying. */
   booked: number;
-  departmentId: string | null;
-  departmentName: string | null;
-  positionId: string | null;
-  positionTitle: string | null;
+  /** Departments this member belongs to. Several at once — joining one never removes another. */
+  departments: DepartmentRef[];
+  /** Positions this member holds. Several at once; each also places them in that position's department. */
+  positions: PositionRef[];
   managerId: string | null;
   managerName: string | null;
   /** The studio's identifier for this employee, unique within the studio. */
@@ -44,6 +50,18 @@ export type TeamMember = {
   /** The member's week as a pattern — "Mon–Fri · 08:00–17:00" — or null when none is recorded. */
   schedulePattern: string | null;
 };
+
+/** The member's departments as the studio named them, or null when unassigned. */
+export function departmentNamesOf(member: Pick<TeamMember, 'departments'>): string | null {
+  const names = member.departments.flatMap((d) => d.name ? [d.name] : []);
+  return names.length > 0 ? names.join(', ') : null;
+}
+
+/** The member's position titles as configured, or null when they hold none. */
+export function positionTitlesOf(member: Pick<TeamMember, 'positions'>): string | null {
+  const titles = member.positions.flatMap((p) => p.title ? [p.title] : []);
+  return titles.length > 0 ? titles.join(', ') : null;
+}
 
 /** How somebody is engaged. The studio's words for kinds of work, not pay bands. */
 export type EmploymentType = 'full-time' | 'part-time' | 'contract' | 'freelance' | 'temporary';

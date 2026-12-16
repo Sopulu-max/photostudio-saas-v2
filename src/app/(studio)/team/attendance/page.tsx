@@ -196,7 +196,7 @@ export default async function AttendancePage({
                   {summaries.map((row) => (
                     <tr key={row.personId}>
                       <td><strong>{row.name}</strong></td>
-                      <td>{row.departmentName ?? 'Unassigned'}</td>
+                      <td>{row.departmentNames ?? 'Unassigned'}</td>
                       <td>{row.schedulePattern ?? <span className="q-profile-absent">No schedule</span>}</td>
                       <td>{row.summary.present}</td>
                       <td>{row.summary.late}</td>
@@ -284,7 +284,7 @@ export default async function AttendancePage({
                     <tr key={row.id}>
                       <td>{dayOf.format(new Date(`${row.date}T00:00:00Z`))}</td>
                       <td><strong>{row.personName}</strong></td>
-                      <td>{row.departmentName ?? 'Unassigned'}</td>
+                      <td>{row.departmentNames ?? 'Unassigned'}</td>
                       <td>{row.checkInAt ? clock.format(new Date(row.checkInAt)) : '—'}</td>
                       <td>{row.checkOutAt ? clock.format(new Date(row.checkOutAt)) : '—'}</td>
                       <td>

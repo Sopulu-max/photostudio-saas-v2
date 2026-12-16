@@ -87,8 +87,8 @@ export type OrgMember = {
   phone: string | null;
   systemRole: SystemRole;
   employmentStatus: EmploymentStatus;
-  departmentName: string | null;
-  positionTitle: string | null;
+  departmentNames: string[];
+  positionTitles: string[];
   joinedAt: string;
 };
 

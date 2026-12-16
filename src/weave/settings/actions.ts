@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { weave as db } from '@/weave/db';
 import { whoIsAsking } from '@/weave/studio';
 import { isInvoiceCurrency } from '@/weave/payments/shape';
-import { amendMember } from '@/weave/team/actions';
+import { amendMember, membershipsOf } from '@/weave/team/actions';
 import {
   canManagePeople, employmentStatusOf, minutesOf, SYSTEM_ROLES,
   type StudioDayHours, type SystemRole,
@@ -508,8 +508,7 @@ export async function members(): Promise<OrgMember[]> {
   if (!who) return [];
 
   const { data, error } = await db.from('people')
-    .select('id, name, email, phone, system_role, suspended_at, left_at, joined_at, '
-      + 'department:departments!people_department_id_fkey(name), position:positions!people_position_id_fkey(title)')
+    .select('id, name, email, phone, system_role, suspended_at, left_at, joined_at')
     .eq('studio_id', who.studioId)
     .not('joined_at', 'is', null)
     .not('auth_user_id', 'is', null)
@@ -520,21 +519,24 @@ export async function members(): Promise<OrgMember[]> {
     return [];
   }
 
-  return ((data ?? []) as unknown as {
+  const rows = (data ?? []) as unknown as {
     id: string; name: string; email: string | null; phone: string | null;
     system_role: SystemRole; suspended_at: string | null; left_at: string | null;
     joined_at: string;
-    department: { name: string } | null;
-    position: { title: string } | null;
-  }[]).map((row) => ({
+  }[];
+  const memberships = await membershipsOf(who.studioId, rows.map((row) => row.id));
+
+  return rows.map((row) => ({
     personId: row.id,
     name: row.name,
     email: row.email,
     phone: row.phone,
     systemRole: row.system_role,
     employmentStatus: employmentStatusOf({ leftAt: row.left_at, suspendedAt: row.suspended_at }),
-    departmentName: row.department?.name ?? null,
-    positionTitle: row.position?.title ?? null,
+    departmentNames: (memberships.departmentsByPerson.get(row.id) ?? [])
+      .flatMap((d) => d.name ? [d.name] : []),
+    positionTitles: (memberships.positionsByPerson.get(row.id) ?? [])
+      .flatMap((p) => p.title ? [p.title] : []),
     joinedAt: row.joined_at,
   }));
 }

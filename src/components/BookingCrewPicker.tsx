@@ -89,7 +89,7 @@ export function BookingCrewPicker({ team, assigned, disabled, start, onAssign }:
     start(async () => {
       try {
         const { id } = await addToTeam({ name: newName });
-        const mate = { personId: id, name: newName, position: null };
+        const mate = { personId: id, name: newName, positions: [] };
         setCreated((current) => [...current, mate]);
         onAssign(mate);
         open(null);
@@ -147,8 +147,12 @@ export function BookingCrewPicker({ team, assigned, disabled, start, onAssign }:
             >
               {member ? member.name : 'Select team member'}
             </span>
-            {member?.position && (
-              <PositionTag position={member.position} tint={tintForPosition(tints, member.position)} />
+            {member && member.positions.length > 0 && (
+              <span className="q-row q-row-sm">
+                {member.positions.map((title) => (
+                  <PositionTag key={title} position={title} tint={tintForPosition(tints, title)} />
+                ))}
+              </span>
             )}
             <ChevronDown size={16} aria-hidden="true" />
           </button>
@@ -166,8 +170,12 @@ export function BookingCrewPicker({ team, assigned, disabled, start, onAssign }:
                       onKeyDown={(event) => optionKeys(event, index)}
                     >
                       <span>{mate.name}</span>
-                      {mate.position && (
-                        <PositionTag position={mate.position} tint={tintForPosition(tints, mate.position)} />
+                      {mate.positions.length > 0 && (
+                        <span className="q-row q-row-sm">
+                          {mate.positions.map((title) => (
+                            <PositionTag key={title} position={title} tint={tintForPosition(tints, title)} />
+                          ))}
+                        </span>
                       )}
                     </button>
                   </li>

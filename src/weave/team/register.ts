@@ -29,7 +29,9 @@ export function matchesSearch(member: TeamMember, query: string): boolean {
   if (terms.length === 0) return true;
   const haystack = [
     member.name, member.email, member.phone, member.employeeCode,
-    member.departmentName, member.positionTitle, member.managerName,
+    ...member.departments.map((d) => d.name),
+    ...member.positions.map((p) => p.title),
+    member.managerName,
     sayEmploymentStatus(employmentStatusOf(member)),
   ].filter(Boolean).join(' ').toLowerCase();
   return terms.every((term) => haystack.includes(term));
@@ -37,12 +39,12 @@ export function matchesSearch(member: TeamMember, query: string): boolean {
 
 export function filterPeople(members: TeamMember[], filters: PeopleFilters): TeamMember[] {
   return members.filter((member) => {
-    if (filters.departmentId === 'none' && member.departmentId !== null) return false;
+    if (filters.departmentId === 'none' && member.departments.length > 0) return false;
     if (filters.departmentId !== 'all' && filters.departmentId !== 'none'
-      && member.departmentId !== filters.departmentId) return false;
-    if (filters.positionId === 'none' && member.positionId !== null) return false;
+      && !member.departments.some((d) => d.id === filters.departmentId)) return false;
+    if (filters.positionId === 'none' && member.positions.length > 0) return false;
     if (filters.positionId !== 'all' && filters.positionId !== 'none'
-      && member.positionId !== filters.positionId) return false;
+      && !member.positions.some((p) => p.id === filters.positionId)) return false;
     if (filters.status !== 'all' && employmentStatusOf(member) !== filters.status) return false;
     if (filters.type !== 'all' && (member.employmentType ?? 'full-time') !== filters.type) return false;
     return matchesSearch(member, filters.query);

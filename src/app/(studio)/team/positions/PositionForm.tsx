@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import { amendMember, createPosition, setPositionStatus, updatePosition } from '@/weave/team/actions';
+import { assignPosition, createPosition, removePosition, setPositionStatus, updatePosition } from '@/weave/team/actions';
 import type { OrgStatus, Position } from '@/weave/team/shape';
 
 export function PositionForm({ departments, initial }: {
@@ -87,13 +87,12 @@ export function PositionForm({ departments, initial }: {
 }
 
 /**
- * Put an employee into this position. Their department follows the
- * position's department — a position lives in one department, so holding
- * it in another would be a contradiction the server refuses.
+ * Put an employee into this position, alongside every position they already
+ * hold. The position's department joins their departments; nothing is
+ * given up in the exchange.
  */
-export function PositionAssignForm({ positionId, departmentId, departmentName, employees }: {
+export function PositionAssignForm({ positionId, departmentName, employees }: {
   positionId: string;
-  departmentId: string;
   departmentName: string | null;
   employees: { id: string; name: string }[];
 }) {
@@ -114,7 +113,7 @@ export function PositionAssignForm({ positionId, departmentId, departmentName, e
     }
     start(async () => {
       try {
-        await amendMember({ personId, positionId, departmentId });
+        await assignPosition({ personId, positionId });
         router.refresh();
       } catch (err) {
         setProblem(err instanceof Error ? err.message : 'That did not work');
@@ -139,14 +138,14 @@ export function PositionAssignForm({ positionId, departmentId, departmentName, e
         </button>
       </span>
       <span className="q-meta-sm">
-        Assigning also moves the employee to {departmentName ?? 'this position’s department'}.
+        Assigning also adds the employee to {departmentName ?? 'this position’s department'}.
       </span>
       {problem && <p className="q-note q-note-bad" role="alert">{problem}</p>}
     </form>
   );
 }
 
-export function PositionRemoveButton({ personId }: { personId: string }) {
+export function PositionRemoveButton({ personId, positionId }: { personId: string; positionId: string }) {
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
   const [working, start] = useTransition();
@@ -159,7 +158,7 @@ export function PositionRemoveButton({ personId }: { personId: string }) {
           setProblem(null);
           start(async () => {
             try {
-              await amendMember({ personId, positionId: null });
+              await removePosition({ personId, positionId });
               router.refresh();
             } catch (err) {
               setProblem(err instanceof Error ? err.message : 'That did not work');

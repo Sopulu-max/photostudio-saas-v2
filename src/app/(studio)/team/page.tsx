@@ -167,10 +167,10 @@ export default async function TeamOverviewPage() {
                       <td>
                         <Link className="q-dash-table-link q-plain-link" href={`/team/${row.personId}`}>
                           <strong>{row.name}</strong>
-                          <span>{row.positionTitle ?? ''}</span>
+                          <span>{row.positionTitles ?? ''}</span>
                         </Link>
                       </td>
-                      <td>{row.departmentName ?? 'Unassigned'}</td>
+                      <td>{row.departmentNames ?? 'Unassigned'}</td>
                       <td>
                         {row.checkInAt
                           ? <time dateTime={row.checkInAt}>{clock.format(new Date(row.checkInAt))}</time>
