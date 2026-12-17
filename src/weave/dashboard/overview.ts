@@ -225,12 +225,13 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
   const activityFrom = dateAt(today, -6);
   const previousRange = previousOverviewRange(range.key, today);
 
-  const [bookings, bookingOccasions, people, galleries, selections, invoices, receipts, orders, priceLists, products, variants, packages, deliverables, automations, sends, events] = await Promise.all([
+  const [bookings, bookingOccasions, people, peoplePositions, galleries, selections, invoices, receipts, orders, priceLists, products, variants, packages, deliverables, automations, sends, events] = await Promise.all([
     db.from('bookings').select('id, client_id, created_at, requested_at, accepted_at, declined_at, scheduled_for, turn, stage, crew:crew(id)')
       .eq('studio_id', studio),
     db.from('booking_occasions').select('booking_id, occasion, occasion_on')
       .eq('studio_id', studio).order('position', { ascending: true }),
-    db.from('people').select('id, name, created_at, joined_at, left_at, position_id').eq('studio_id', studio),
+    db.from('people').select('id, name, created_at, joined_at, left_at').eq('studio_id', studio),
+    db.from('people_positions').select('person_id, position_id').eq('studio_id', studio),
     db.from('galleries').select('id, created_at, shared_at, expires_on').eq('studio_id', studio),
     db.from('gallery_collections').select('id, due_on, submitted_at, kind').eq('studio_id', studio),
     db.from('booking_invoices').select('number, issued_at, voided_at, currency, total_minor, deposit_minor, invoice_received_minor')
@@ -249,7 +250,7 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
     db.from('events').select('id, at').eq('studio_id', studio).gte('at', `${activityFrom}T00:00:00Z`).lte('at', `${today}T23:59:59Z`),
   ]);
 
-  const reads = { bookings, bookingOccasions, people, galleries, selections, invoices, receipts, orders, priceLists, products, variants, packages, deliverables, automations, sends, events };
+  const reads = { bookings, bookingOccasions, people, peoplePositions, galleries, selections, invoices, receipts, orders, priceLists, products, variants, packages, deliverables, automations, sends, events };
   for (const [name, result] of Object.entries(reads)) {
     if (result.error) console.error(`Dashboard overview could not read ${name}:`, result.error);
   }
@@ -267,7 +268,13 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
     turn: Turn; stage: BookingStage; crew: { id: string }[] | null;
   }[]).map((row) => ({ ...row, occasions: occasionsByBooking.get(row.id) ?? [] }));
   const clientIds = new Set(bookingRows.flatMap((booking) => booking.client_id ? [booking.client_id] : []));
-  const peopleRows = (people.data ?? []) as { id: string; name: string | null; created_at: string; joined_at: string | null; left_at: string | null; position_id: string | null }[];
+  const peopleRows = (people.data ?? []) as { id: string; name: string | null; created_at: string; joined_at: string | null; left_at: string | null }[];
+  const heldPositionRows = (peoplePositions.data ?? []) as { person_id: string; position_id: string }[];
+  const activePersonIds = new Set(
+    peopleRows
+      .filter((person) => person.joined_at !== null && person.left_at === null)
+      .map((person) => person.id),
+  );
   const clientRows = peopleRows.filter((person) => person.joined_at === null && clientIds.has(person.id));
   const acceptedByClient = new Map<string, number>();
   for (const booking of bookingRows) {
@@ -542,8 +549,9 @@ export async function studioOverview(range: DateRange, today: string): Promise<S
     deliverables: { total: deliverableRows.length, digital: deliverableRows.filter((item) => item.kind === 'digital').length, physical: deliverableRows.filter((item) => item.kind === 'physical').length },
     team: {
       active: peopleRows.filter((person) => person.joined_at !== null && person.left_at === null).length,
-      roles: new Set(peopleRows.flatMap((person) =>
-        person.joined_at !== null && person.left_at === null && person.position_id ? [person.position_id] : [])).size,
+      roles: new Set(heldPositionRows
+        .filter((row) => activePersonIds.has(row.person_id))
+        .map((row) => row.position_id)).size,
       assigned: shootsNextSeven.reduce((total, booking) => total + (booking.crew ?? []).length, 0),
       unstaffed,
     },

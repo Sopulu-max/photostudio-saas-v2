@@ -62,7 +62,7 @@ export function moneySection(overview: StudioOverview): DashboardSectionModel {
         detail: 'Invoices and orders',
       },
       {
-        label: `Received · ${range.label}`,
+        label: 'Received this month',
         value: displayMoney(receiptsBreakdown.combined, zeroMoney(overview)),
         detail: deltaDetail(overview),
         warn: (receiptsBreakdown.deltaPct ?? 0) < 0,
@@ -100,12 +100,12 @@ const occasionDay = new Intl.DateTimeFormat('en-GB', {
 });
 
 export function bookingsSection(overview: StudioOverview): DashboardSectionModel {
-  const { bookings, today, range } = overview;
+  const { bookings, today } = overview;
   const nextOccasion = bookings.upcomingOccasions[0];
   return {
     id: 'dash-bookings-heading',
     eyebrow: 'Bookings',
-    heading: 'Bookings',
+    heading: 'Pipeline',
     reading: `${count(bookings.open, 'open booking', 'open bookings')} · ${count(bookings.requests, 'request', 'requests')}`,
     readings: [
       {
@@ -116,7 +116,7 @@ export function bookingsSection(overview: StudioOverview): DashboardSectionModel
       {
         label: 'Open bookings',
         value: String(bookings.open),
-        detail: `${count(bookings.scheduled, 'scheduled', 'scheduled')} in ${range.label}`,
+        detail: `${count(bookings.scheduled, 'scheduled', 'scheduled')} this month`,
       },
       {
         label: 'Requests',
@@ -143,9 +143,9 @@ export function bookingsSection(overview: StudioOverview): DashboardSectionModel
         detail: 'Accepted bookings',
       },
       {
-        label: `Created · ${range.label}`,
+        label: 'Created this month',
         value: String(bookings.createdInRange),
-        detail: `${bookings.previousCreatedInRange} in prior period`,
+        detail: `${bookings.previousCreatedInRange} in prior month`,
       },
     ],
     href: '/bookings',
@@ -158,7 +158,7 @@ export function clientsSection(overview: StudioOverview): DashboardSectionModel 
   return {
     id: 'dash-clients-heading',
     eyebrow: 'Clients',
-    heading: 'Clients',
+    heading: 'Client base',
     reading: clients.awaiting > 0
       ? `${count(clients.total, 'client', 'clients')} · ${count(clients.awaiting, 'awaiting an answer', 'awaiting an answer')}`
       : count(clients.total, 'client', 'clients'),
@@ -174,7 +174,7 @@ export function clientsSection(overview: StudioOverview): DashboardSectionModel 
         detail: 'New client records',
       },
       {
-        label: `Added · ${range.label}`,
+        label: 'Added this month',
         value: String(clients.new),
         detail: range.label,
       },
@@ -200,7 +200,7 @@ export function galleriesSection(overview: StudioOverview): DashboardSectionMode
   return {
     id: 'dash-galleries-heading',
     eyebrow: 'Galleries',
-    heading: 'Galleries',
+    heading: 'Delivery',
     reading: `${count(galleries.published, 'published gallery', 'published galleries')} · ${count(galleries.drafts, 'draft', 'drafts')}`,
     readings: [
       {
@@ -244,7 +244,7 @@ export function teamSection(overview: StudioOverview): DashboardSectionModel {
   return {
     id: 'dash-team-heading',
     eyebrow: 'Team',
-    heading: 'Team',
+    heading: 'Team today',
     reading: `${count(team.active, 'active member', 'active members')} · ${count(team.roles, 'position', 'positions')}`,
     readings: [
       {
@@ -270,6 +270,69 @@ export function teamSection(overview: StudioOverview): DashboardSectionModel {
     ],
     href: '/team',
     linkLabel: 'Team',
+  };
+}
+
+export function catalogueSection(overview: StudioOverview): DashboardSectionModel {
+  const { packages, deliverables, store } = overview;
+  return {
+    id: 'dash-catalogue-heading',
+    eyebrow: 'Packages',
+    heading: 'Packages and store',
+    reading: `${count(packages.published, 'published package', 'published packages')} · ${count(store.products, 'product', 'products')}`,
+    readings: [
+      {
+        label: 'Packages',
+        value: String(packages.total),
+        detail: `${count(packages.published, 'published', 'published')} · ${count(packages.drafts, 'draft', 'drafts')}`,
+      },
+      {
+        label: 'Digital deliverables',
+        value: String(deliverables.digital),
+      },
+      {
+        label: 'Physical deliverables',
+        value: String(deliverables.physical),
+      },
+      {
+        label: 'Products',
+        value: String(store.products),
+        detail: `${count(store.variants, 'variant', 'variants')}`,
+      },
+      {
+        label: 'Price lists',
+        value: String(store.priceLists),
+      },
+    ],
+    href: '/packages',
+    linkLabel: 'Packages',
+  };
+}
+
+export function followUpsSection(overview: StudioOverview): DashboardSectionModel {
+  const { followUps, range } = overview;
+  return {
+    id: 'dash-followups-heading',
+    eyebrow: 'Follow-ups',
+    heading: 'Messages',
+    reading: `${count(followUps.active, 'active automation', 'active automations')} · ${count(followUps.sent, 'message', 'messages')} sent this month`,
+    readings: [
+      {
+        label: 'Active automations',
+        value: String(followUps.active),
+      },
+      {
+        label: 'Paused automations',
+        value: String(followUps.paused),
+      },
+      {
+        label: 'Sent this month',
+        value: String(followUps.sent),
+        detail: range.label,
+      },
+    ],
+    href: '/automations',
+    linkLabel: 'Follow-ups',
   };
 }
 

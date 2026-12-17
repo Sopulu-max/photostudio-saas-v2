@@ -21,7 +21,7 @@ export function DashboardSection({ model, span = 12, children }: {
     <section className={`q-card q-dash-section q-dash-span${span}`} aria-labelledby={model.id}>
       <header className="q-dash-section-head">
         <div>
-          <p className="q-eyebrow">{model.eyebrow}</p>
+          {model.eyebrow && <p className="q-eyebrow">{model.eyebrow}</p>}
           <h2 id={model.id} className="q-dashboard-heading">{model.heading}</h2>
           <p className="q-dash-section-reading">{model.reading}</p>
         </div>
