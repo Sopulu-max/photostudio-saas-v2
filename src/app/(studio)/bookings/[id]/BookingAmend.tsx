@@ -105,44 +105,41 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
       <section className="q-card q-stack q-stack-sm" aria-labelledby="booking-amend-heading">
         <h2 id="booking-amend-heading" className="q-section-title">Booking details</h2>
 
-        <div className="q-field">
-          <span className="q-label">Date</span>
-          <p className="q-meta">{sayWhen(booking.on, booking.at)}</p>
-        </div>
+        <dl className="q-booking-facts-grid">
+          <div>
+            <dt className="q-label">Date</dt>
+            <dd>{sayWhen(booking.on, booking.at)}</dd>
+          </div>
 
-        <div className="q-field">
-          <span className="q-label">Occasions</span>
-          <p className="q-meta">{sayOccasion(booking.occasions, booking.on) ?? 'No occasions recorded'}</p>
-        </div>
+          <div>
+            <dt className="q-label">Status</dt>
+            <dd>
+              <span className="q-booking-tag q-booking-status-tag" data-status={booking.stage}>
+                {sayStage(booking.stage)}
+              </span>
+            </dd>
+          </div>
 
-        <div className="q-field">
-          <span className="q-label">Delivery date</span>
-          <p className="q-meta">{sayDelivery(booking.deliveryDate)}</p>
-        </div>
+          <div className="q-booking-facts-wide">
+            <dt className="q-label">Occasions</dt>
+            <dd>{sayOccasion(booking.occasions, booking.on) ?? 'No occasions recorded'}</dd>
+          </div>
 
-        <div className="q-field">
-          <span className="q-label">Number of outfits</span>
-          <p className="q-meta">{booking.outfits === null ? 'Not recorded' : booking.outfits}</p>
-        </div>
+          <div>
+            <dt className="q-label">Delivery date</dt>
+            <dd>{sayDelivery(booking.deliveryDate)}</dd>
+          </div>
 
-        <div className="q-field">
-          <span className="q-label">Total number of pictures</span>
-          <p className="q-meta">{booking.picturesTotal === null ? 'Not recorded' : booking.picturesTotal}</p>
-        </div>
+          <div>
+            <dt className="q-label">Counts</dt>
+            <dd>{sayCounts(booking.outfits, booking.picturesTotal) ?? 'Not recorded'}</dd>
+          </div>
 
-        <div className="q-field">
-          <span className="q-label">Notes</span>
-          <p className="q-meta">{booking.wants ?? 'No notes.'}</p>
-        </div>
-
-        <div className="q-field">
-          <span className="q-label">Status</span>
-          <p className="q-meta">{sayStage(booking.stage)}</p>
-        </div>
-
-        {sayCounts(booking.outfits, booking.picturesTotal) && (
-          <p className="q-meta-sm">{sayCounts(booking.outfits, booking.picturesTotal)}</p>
-        )}
+          <div className="q-booking-facts-wide">
+            <dt className="q-label">Notes</dt>
+            <dd>{booking.wants ?? 'No notes.'}</dd>
+          </div>
+        </dl>
       </section>
     );
   }

@@ -61,7 +61,7 @@ export function Crew({ bookingId, onIt, team: roster }: {
   };
 
   return (
-    <section className="q-card q-stack q-stack-sm q-dashboard-target" id="booking-crew">
+    <section className="q-card q-stack q-stack-sm q-dashboard-target q-booking-section" id="booking-crew">
       <h2 className="q-reading">{sayCrew(crew)}</h2>
 
       {crew.length > 0 && (

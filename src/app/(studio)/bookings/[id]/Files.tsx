@@ -79,7 +79,7 @@ export function Files({ bookingId, files }: { bookingId: string; files: StudioFi
   const others = files.filter((f) => !isImage(f) && !isVideo(f));
 
   return (
-    <section className="q-card q-stack q-stack-sm">
+    <section className="q-card q-stack q-stack-sm q-booking-section">
       <div className="q-row q-row-between">
         <h2 className="q-section-title">Files</h2>
         <span className="q-meta">{sayFiles(files)}</span>

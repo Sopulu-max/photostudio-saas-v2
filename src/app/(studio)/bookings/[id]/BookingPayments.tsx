@@ -6,7 +6,7 @@ import { InvoiceFields, PaymentFields } from '@/components/InvoiceFields';
 import { InvoicePaymentHistory } from '@/components/InvoicePaymentHistory';
 import { PackageLines } from '@/components/PackageLines';
 import { issueInvoice, recordPayment, voidInvoice, voidPayment } from '@/weave/payments/actions';
-import { extraPictures, invoiceBalance, sayExtraPictures, type BookingBilling } from '@/weave/payments/shape';
+import { extraPictures, invoiceBalance, invoiceStatusKey, sayExtraPictures, sayInvoiceStatus, type BookingBilling } from '@/weave/payments/shape';
 
 type Panel = 'issue' | 'additional' | null;
 type Confirm =
@@ -108,7 +108,7 @@ export function BookingPayments({ bookingId, billing, origin, today }: {
       : null;
 
   return (
-    <section className="q-card q-stack q-stack-sm q-dashboard-target" id="booking-payments" aria-labelledby="booking-payments-heading">
+    <section className="q-card q-stack q-stack-sm q-dashboard-target q-booking-section" id="booking-payments" aria-labelledby="booking-payments-heading">
       <div className="q-row q-row-between">
         <h2 className="q-section-title" id="booking-payments-heading">Payments</h2>
         {headingStatus && <span className="q-meta">{headingStatus}</span>}
@@ -141,11 +141,13 @@ export function BookingPayments({ bookingId, billing, origin, today }: {
         const invoicePath = `/invoice/${active.shareToken}`;
         const recording = recordFor === active.id && totals.balance > 0;
         return (
-          <div key={active.id} className="q-stack q-stack-xs">
+          <div key={active.id} className="q-stack q-stack-xs q-booking-invoice">
             <div className="q-stack q-stack-xs">
               <div className="q-row q-row-between">
                 <strong className="q-strong">Invoice {active.number} · {active.currency}</strong>
-                <span className="q-meta">{totals.status}</span>
+                <span className="q-invoice-status" data-status={invoiceStatusKey(active)}>
+                  {sayInvoiceStatus(invoiceStatusKey(active))}
+                </span>
               </div>
               {active.packageLines.length === 0 && <span className="q-meta q-invoice-text">{active.description}</span>}
             </div>

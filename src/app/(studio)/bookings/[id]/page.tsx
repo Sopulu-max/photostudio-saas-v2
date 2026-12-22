@@ -114,9 +114,9 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
 
   return (
     <BookingEditProvider>
-    <div className="q-page q-page-narrow">
-      <header className="q-page-header">
-        <div>
+    <div className="q-page q-booking-detail">
+      <header className="q-page-header q-booking-detail-head">
+        <div className="q-booking-detail-head-main">
           {/*
             * THE NAME IS THE DOOR TO THE CLIENT. A booking is for somebody,
             * and what the studio wants next is often them — their number,
@@ -146,11 +146,13 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <p className="q-page-subtitle">
             {booking.wants ?? 'No notes.'}
           </p>
-          <p className="q-meta">{sayWhen(booking.on, booking.at)}</p>
-          <p className="q-meta">{sayDelivery(booking.deliveryDate)}</p>
-          {sayCounts(booking.outfits, booking.picturesTotal) && (
-            <p className="q-meta">{sayCounts(booking.outfits, booking.picturesTotal)}</p>
-          )}
+          <div className="q-booking-fact-strip" aria-label="Booking facts">
+            <p className="q-meta">{sayWhen(booking.on, booking.at)}</p>
+            <p className="q-meta">{sayDelivery(booking.deliveryDate)}</p>
+            {sayCounts(booking.outfits, booking.picturesTotal) && (
+              <p className="q-meta">{sayCounts(booking.outfits, booking.picturesTotal)}</p>
+            )}
+          </div>
         </div>
         <span className="q-row q-row-sm">
           <BookingEditButton />
@@ -164,18 +166,21 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         * two 1px hairlines met and read as a single heavy 2px rule with no air
         * on either side of it.
         */}
-      <div className="q-stack q-stack-md">
-      <BookingAmend booking={booking} occasions={occasions} />
+      <div className="q-booking-facts-layout">
+        <BookingAmend booking={booking} occasions={occasions} />
 
-      {domainList.length > 0 && (
-        <BookingClassification
-          bookingId={booking.id}
-          domainsList={domainList}
-          categories={categoryList}
-          selectedDomainIds={booking.domainIds}
-          serviceCategoryId={booking.serviceCategoryId}
-        />
-      )}
+        {domainList.length > 0 && (
+          <BookingClassification
+            bookingId={booking.id}
+            domainsList={domainList}
+            categories={categoryList}
+            selectedDomainIds={booking.domainIds}
+            serviceCategoryId={booking.serviceCategoryId}
+          />
+        )}
+      </div>
+
+      <div className="q-stack q-stack-md">
 
       {booking.formSubmission && (
         <section className="q-card q-stack q-stack-sm" aria-labelledby="booking-form-answers-heading">

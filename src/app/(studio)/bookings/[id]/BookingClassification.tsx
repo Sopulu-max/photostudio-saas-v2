@@ -77,21 +77,37 @@ export function BookingClassification({ bookingId, domainsList, categories, sele
       >
         <h2 id="booking-classification-heading" className="q-section-title">Service domains</h2>
 
-        <div className="q-field">
-          <span className="q-label">Domains</span>
-          <p className="q-meta">
-            {selectedDomains.length > 0
-              ? selectedDomains.map((domain) => domain.name).join(' · ')
-              : 'No domains recorded'}
-          </p>
-        </div>
-
-        {categories.length > 0 && (
-          <div className="q-field">
-            <span className="q-label">Service category</span>
-            <p className="q-meta">{selectedCategory?.name ?? 'No service category'}</p>
+        <dl className="q-booking-facts-grid">
+          <div className="q-booking-facts-wide">
+            <dt className="q-label">Domains</dt>
+            <dd>
+              {selectedDomains.length > 0 ? (
+                <span className="q-booking-tags">
+                  {selectedDomains.map((domain) => (
+                    <span key={domain.id} className="q-booking-tag">
+                      {domain.name}
+                      {domain.status === 'inactive' ? ' · Inactive' : ''}
+                    </span>
+                  ))}
+                </span>
+              ) : 'No domains recorded'}
+            </dd>
           </div>
-        )}
+
+          {categories.length > 0 && (
+            <div className="q-booking-facts-wide">
+              <dt className="q-label">Service category</dt>
+              <dd>
+                {selectedCategory ? (
+                  <span className="q-booking-tag">
+                    {selectedCategory.name}
+                    {selectedCategory.status === 'inactive' ? ' · Inactive' : ''}
+                  </span>
+                ) : 'No service category'}
+              </dd>
+            </div>
+          )}
+        </dl>
       </section>
     );
   }

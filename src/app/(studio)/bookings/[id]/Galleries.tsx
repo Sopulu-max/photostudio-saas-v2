@@ -54,7 +54,7 @@ export function Galleries({
   };
 
   return (
-    <section className="q-card q-stack q-stack-sm">
+    <section className="q-card q-stack q-stack-sm q-booking-section">
       <h2 className="q-section-title">Galleries</h2>
       {galleries.length === 0 ? (
         <p className="q-empty">No gallery made from this booking yet.</p>
