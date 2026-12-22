@@ -25,7 +25,7 @@ const booking = (over: Partial<BookingListEntry> = {}): BookingListEntry => ({
   occasions: occ('Wedding'), on: '2026-12-13', at: '10:00:00',
   avatarUrl: null, createdAt: '2026-12-01T00:00:00Z',
   domainIds: [], domainNames: [], serviceCategoryId: null, serviceCategoryName: null,
-  deliveryDate: null,
+  deliveryDate: null, outfits: null, picturesTotal: null,
   ...over,
 });
 

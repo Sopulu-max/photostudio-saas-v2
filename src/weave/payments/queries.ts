@@ -12,7 +12,7 @@ import {
 const SUMMARY = 'number, client_name, description, currency, total_minor, deposit_minor, '
   + 'issued_at, voided_at, invoice_received_minor';
 const TERMS = SUMMARY + ', instructions, package_lines';
-const STUDIO_INVOICE = TERMS + ', id, share_token, payments:booking_payments(id, amount_minor, received_on, reference, voided_at)';
+const STUDIO_INVOICE = TERMS + ', additional_pictures, id, share_token, payments:booking_payments(id, amount_minor, received_on, reference, voided_at)';
 const RECEIPTS = 'payments:booking_payments(id, amount_minor, received_on)';
 
 type SummaryRow = {
@@ -32,6 +32,7 @@ type ReceiptRow = { id: string; amount_minor: number; received_on: string };
 type StudioInvoiceRow = TermsRow & {
   id: string;
   share_token: string;
+  additional_pictures: number | null;
   payments: (ReceiptRow & { reference: string | null; voided_at: string | null })[];
 };
 
@@ -59,7 +60,7 @@ function terms(row: TermsRow): InvoiceTerms & { packageLines: InvoicePackageLine
 
 function studioInvoice(row: StudioInvoiceRow): BookingInvoice {
   return {
-    ...terms(row), id: row.id, shareToken: row.share_token,
+    ...terms(row), id: row.id, shareToken: row.share_token, additionalPictures: row.additional_pictures,
     payments: row.payments.map((payment) => ({
       ...receiptPayment(payment), reference: payment.reference, voidedAt: payment.voided_at,
     })),
@@ -174,9 +175,9 @@ export async function bookingBilling(bookingId: string): Promise<BookingBilling 
   const who = await whoIsAsking();
   if (!who) return null;
 
-  const [booking, invoices, org] = await Promise.all([
+  const [booking, invoices, org, submittedSelections] = await Promise.all([
     db.from('bookings')
-      .select(`accepted_at, requested_at, declined_at, updated_at, packages:booking_packages(${BOOKING_PACKAGE_COLUMNS})`)
+      .select(`accepted_at, requested_at, declined_at, updated_at, pictures_total, packages:booking_packages(${BOOKING_PACKAGE_COLUMNS})`)
       .eq('studio_id', who.studioId).eq('id', bookingId)
       .eq('packages.studio_id', who.studioId)
       .order('position', { referencedTable: 'packages' }).maybeSingle(),
@@ -187,6 +188,9 @@ export async function bookingBilling(bookingId: string): Promise<BookingBilling 
       .order('received_on', { referencedTable: 'payments', ascending: false })
       .order('recorded_at', { referencedTable: 'payments', ascending: false }),
     db.from('studios').select('currency').eq('id', who.studioId).maybeSingle(),
+    db.from('galleries')
+      .select('id')
+      .eq('studio_id', who.studioId).eq('booking_id', bookingId),
   ]);
 
   if (booking.error || invoices.error) {
@@ -197,9 +201,101 @@ export async function bookingBilling(bookingId: string): Promise<BookingBilling 
 
   const row = booking.data as unknown as {
     accepted_at: string | null; requested_at: string | null; declined_at: string | null;
-    updated_at: string; packages: BookingPackageRow[];
+    updated_at: string; pictures_total: number | null; packages: BookingPackageRow[];
   };
   const packages = row.packages.map(bookedPackageOf);
+  const galleryIds = ((submittedSelections.data ?? []) as { id: string }[]).map((gallery) => gallery.id);
+  const selectedFileIds = new Set<string>();
+  if (galleryIds.length > 0) {
+    const { data: collections, error: collectionsError } = await db.from('gallery_collections')
+      .select('id')
+      .eq('studio_id', who.studioId)
+      .eq('kind', 'selection')
+      .not('submitted_at', 'is', null)
+      .in('gallery_id', galleryIds);
+    if (collectionsError) {
+      console.error('Booking billing unavailable:', collectionsError.code, collectionsError.message);
+      return null;
+    }
+    const collectionIds = ((collections ?? []) as { id: string }[]).map((collection) => collection.id);
+    if (collectionIds.length > 0) {
+      const { data: items, error: itemsError } = await db.from('gallery_collection_files')
+        .select('file_id')
+        .eq('studio_id', who.studioId)
+        .in('collection_id', collectionIds);
+      if (itemsError) {
+        console.error('Booking billing unavailable:', itemsError.code, itemsError.message);
+        return null;
+      }
+      const itemFileIds = [...new Set(
+        ((items ?? []) as { file_id: string }[]).map((item) => item.file_id),
+      )];
+      if (itemFileIds.length > 0) {
+        const { data: files, error: filesError } = await db.from('files')
+          .select('id')
+          .eq('studio_id', who.studioId)
+          .in('id', itemFileIds)
+          .like('mime_type', 'image/%');
+        if (filesError) {
+          console.error('Booking billing unavailable:', filesError.code, filesError.message);
+          return null;
+        }
+        for (const file of (files ?? []) as { id: string }[]) {
+          selectedFileIds.add(file.id);
+        }
+      }
+    }
+
+    const { data: hubRequests, error: hubError } = await db.from('gallery_hub_requests')
+      .select('id')
+      .eq('studio_id', who.studioId)
+      .eq('purpose', 'selection')
+      .in('gallery_id', galleryIds);
+    if (hubError) {
+      console.error('Booking billing unavailable:', hubError.code, hubError.message);
+      return null;
+    }
+    const hubRequestIds = ((hubRequests ?? []) as { id: string }[]).map((request) => request.id);
+    if (hubRequestIds.length > 0) {
+      const { data: members, error: membersError } = await db.from('gallery_hub_members')
+        .select('id')
+        .eq('studio_id', who.studioId)
+        .not('submitted_at', 'is', null)
+        .in('request_id', hubRequestIds);
+      if (membersError) {
+        console.error('Booking billing unavailable:', membersError.code, membersError.message);
+        return null;
+      }
+      const memberIds = ((members ?? []) as { id: string }[]).map((member) => member.id);
+      if (memberIds.length > 0) {
+        const { data: hubItems, error: hubItemsError } = await db.from('gallery_hub_selections')
+          .select('file_id')
+          .eq('studio_id', who.studioId)
+          .in('member_id', memberIds);
+        if (hubItemsError) {
+          console.error('Booking billing unavailable:', hubItemsError.code, hubItemsError.message);
+          return null;
+        }
+        const hubFileIds = [...new Set(
+          ((hubItems ?? []) as { file_id: string }[]).map((item) => item.file_id),
+        )];
+        if (hubFileIds.length > 0) {
+          const { data: hubFiles, error: hubFilesError } = await db.from('files')
+            .select('id')
+            .eq('studio_id', who.studioId)
+            .in('id', hubFileIds)
+            .like('mime_type', 'image/%');
+          if (hubFilesError) {
+            console.error('Booking billing unavailable:', hubFilesError.code, hubFilesError.message);
+            return null;
+          }
+          for (const file of (hubFiles ?? []) as { id: string }[]) {
+            selectedFileIds.add(file.id);
+          }
+        }
+      }
+    }
+  }
   return {
     confirmed: row.accepted_at !== null,
     packageRevision: row.updated_at,
@@ -207,6 +303,11 @@ export async function bookingBilling(bookingId: string): Promise<BookingBilling 
     packages,
     price: priceForInvoice(packages, (org.data as { currency: string | null } | null)?.currency ?? null),
     invoices: ((invoices.data ?? []) as unknown as StudioInvoiceRow[]).map(studioInvoice),
+    picturesTotal: row.pictures_total,
+    selectedPictures: selectedFileIds.size,
+    billedAdditionalPictures: ((invoices.data ?? []) as unknown as StudioInvoiceRow[])
+      .filter((invoice) => invoice.voided_at === null)
+      .reduce((sum, invoice) => sum + (invoice.additional_pictures ?? 0), 0),
   };
 }
 

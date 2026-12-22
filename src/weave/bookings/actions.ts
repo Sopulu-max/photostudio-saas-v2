@@ -12,6 +12,16 @@ import { captureBookingFormResponse } from './formValidation';
 import { BOOKING_STAGES, MAX_BOOKING_OCCASIONS, type BookingListEntry, type BookingOccasion, type BookingStage, type PackageAnswer, type PackageQuantity, type Turn } from './shape';
 import { packageWriteLines } from './packageSelection';
 
+/**
+ * A stated count for a booking: a whole number, or null when not recorded.
+ * Blank is null; anything that is not a whole non-negative number is refused.
+ */
+function validCount(value: number | null | undefined, label: string): number | null {
+  if (value === undefined || value === null) return null;
+  if (!Number.isInteger(value) || value < 0) throw new Error(`Enter a valid ${label}.`);
+  return value;
+}
+
 /** A YYYY-MM-DD day that exists on a calendar (2026-02-30 does not). */
 function validDay(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -94,7 +104,7 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
    */
   const [{ data, error }, links, domainRows, categoryRows, occasionRows] = await Promise.all([
     db.from('bookings')
-      .select('id, wants, turn, stage, scheduled_for, at, created_at, service_category_id, delivery_date, client:people(name, avatar_path)')
+      .select('id, wants, turn, stage, scheduled_for, at, created_at, service_category_id, delivery_date, outfits, pictures_total, client:people(name, avatar_path)')
       .eq('studio_id', who.studioId)
       .eq('client.studio_id', who.studioId)
       .not('accepted_at', 'is', null)
@@ -115,6 +125,7 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
     id: string; wants: string | null; turn: Turn; stage: BookingStage;
     scheduled_for: string | null; at: string | null; created_at: string;
     service_category_id: string | null; delivery_date: string | null;
+    outfits: number | null; pictures_total: number | null;
     client: { name: string; avatar_path: string | null } | null;
   }[];
 
@@ -159,6 +170,8 @@ export async function bookingsHeld({ includeAvatars = false } = {}): Promise<Boo
       serviceCategoryId: r.service_category_id,
       serviceCategoryName: r.service_category_id ? categoryNames.get(r.service_category_id) ?? null : null,
       deliveryDate: r.delivery_date,
+      outfits: r.outfits,
+      picturesTotal: r.pictures_total,
     };
   });
 
@@ -238,6 +251,10 @@ export async function createBooking(input: {
   packages?: PackageQuantity[];
   /** The day the studio promises to deliver this job. Optional at intake. */
   deliveryDate?: string | null;
+  /** Outfits agreed for this booking. Optional at intake; null until recorded. */
+  outfits?: number | null;
+  /** Total pictures agreed for this booking. Optional at intake; null until recorded. */
+  picturesTotal?: number | null;
 }): Promise<{ id: string } | { problem: string }> {
   const who = await whoIsAsking();
   if (!who) return { problem: 'Sign in to start a booking.' };
@@ -265,6 +282,15 @@ export async function createBooking(input: {
 
   const deliveryDate = input.deliveryDate?.trim() || null;
   if (deliveryDate && !validDay(deliveryDate)) return { problem: 'Enter a valid delivery date.' };
+
+  let outfits: number | null;
+  let picturesTotal: number | null;
+  try {
+    outfits = validCount(input.outfits, 'number of outfits');
+    picturesTotal = validCount(input.picturesTotal, 'total number of pictures');
+  } catch (failure) {
+    return { problem: failure instanceof Error ? failure.message : 'Invalid counts.' };
+  }
 
   let occasions: BookingOccasion[];
   try {
@@ -349,6 +375,7 @@ export async function createBooking(input: {
       wants: input.wants?.trim() || null, packages,
       occasions: occasions.map(({ occasion, occasionOn }) => ({ occasion, occasion_on: occasionOn })),
       scheduled_for: on, at, crew, delivery_date: deliveryDate,
+      outfits, pictures_total: picturesTotal,
       domain_ids: domainIds, service_category_id: serviceCategoryId,
     },
     p_invoice: invoice,
@@ -444,6 +471,10 @@ export type BookingDetail = {
   serviceCategoryId: string | null;
   serviceCategoryName: string | null;
   deliveryDate: string | null;
+  /** Outfits agreed for this booking, as stated. Null until recorded. */
+  outfits: number | null;
+  /** Total pictures agreed for this booking, as stated. Null until recorded. */
+  picturesTotal: number | null;
   startedAt: string;
   history: { id: string; action: string; at: string; payload: Record<string, unknown> }[];
 };
@@ -455,7 +486,7 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
   const [booking, log, links, domainRows, categoryRows, occasionRows] = await Promise.all([
     db.from('bookings')
       .select('id, wants, package_answers, form_submission, turn, stage, asked_for, scheduled_for, '
-        + 'at, created_at, client_id, requester_name, service_category_id, delivery_date, client:people(name)')
+        + 'at, created_at, client_id, requester_name, service_category_id, delivery_date, outfits, pictures_total, client:people(name)')
       .eq('id', id)
       .eq('studio_id', who.studioId)
       .eq('client.studio_id', who.studioId)
@@ -489,7 +520,8 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
     id: string; wants: string | null; package_answers: PackageAnswer[]; form_submission: BookingFormSubmission | null; turn: Turn; stage: BookingStage;
     asked_for: string | null; scheduled_for: string | null; at: string | null;
     created_at: string; client_id: string | null; requester_name: string | null;
-    service_category_id: string | null; delivery_date: string | null; client: { name: string } | null;
+    service_category_id: string | null; delivery_date: string | null;
+    outfits: number | null; pictures_total: number | null; client: { name: string } | null;
   };
 
   const domainNameById = new Map(
@@ -523,6 +555,8 @@ export async function readBooking(id: string): Promise<BookingDetail | null> {
     serviceCategoryId: row.service_category_id,
     serviceCategoryName: row.service_category_id ? categoryNameById.get(row.service_category_id) ?? null : null,
     deliveryDate: row.delivery_date,
+    outfits: row.outfits,
+    picturesTotal: row.pictures_total,
     startedAt: row.created_at,
     history: (log.data ?? []) as BookingDetail['history'],
   };
@@ -560,11 +594,15 @@ export async function amendBooking(input: {
   on?: string | null;
   at?: string | null;
   deliveryDate?: string | null;
+  /** Outfits agreed for this booking. Undefined leaves them; null clears them. */
+  outfits?: number | null;
+  /** Total pictures agreed for this booking. Undefined leaves them; null clears them. */
+  picturesTotal?: number | null;
 }): Promise<void> {
   const who = await whoIsAsking();
   if (!who) throw new Error('Sign in first');
 
-  const patch: Record<string, string | null> = {};
+  const patch: Record<string, string | number | null> = {};
   if (input.wants !== undefined) patch.wants = input.wants?.trim() || null;
   if (input.on !== undefined) patch.scheduled_for = input.on?.trim() || null;
   if (input.at !== undefined) patch.at = input.at?.trim() || null;
@@ -573,6 +611,8 @@ export async function amendBooking(input: {
     if (deliveryDate && !validDay(deliveryDate)) throw new Error('Enter a valid delivery date.');
     patch.delivery_date = deliveryDate;
   }
+  if (input.outfits !== undefined) patch.outfits = validCount(input.outfits, 'number of outfits');
+  if (input.picturesTotal !== undefined) patch.pictures_total = validCount(input.picturesTotal, 'total number of pictures');
   const occasions = input.occasions !== undefined ? normaliseOccasions(input.occasions) : undefined;
   if (Object.keys(patch).length === 0 && occasions === undefined) return;
 

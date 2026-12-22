@@ -31,6 +31,8 @@ export type BookingInvoice = InvoiceTerms & {
   shareToken: string;
   payments: InvoicePayment[];
   packageLines: InvoicePackageLine[];
+  /** Pictures this additional invoice bills; null on the original invoice. */
+  additionalPictures: number | null;
 };
 
 export type InvoiceSummary = Omit<InvoiceTerms, 'instructions'> & {
@@ -62,7 +64,28 @@ export type BookingBilling = {
   packages: BookingPackage[];
   price: InvoicePrice;
   invoices: BookingInvoice[];
+  /** Pictures agreed for this booking; null until recorded. */
+  picturesTotal: number | null;
+  /** Distinct image files in this booking's submitted gallery selections. */
+  selectedPictures: number;
+  /** Additional pictures already billed by active additional invoices. */
+  billedAdditionalPictures: number;
 };
+
+export function extraPictures(
+  picturesTotal: number | null,
+  selectedPictures: number,
+  billedAdditionalPictures = 0,
+): number {
+  if (picturesTotal === null) return 0;
+  return Math.max(selectedPictures - picturesTotal - billedAdditionalPictures, 0);
+}
+
+export function sayExtraPictures(count: number): string {
+  return count === 1
+    ? '1 additional picture beyond the agreed total'
+    : `${count} additional pictures beyond the agreed total`;
+}
 
 export function amountInMinorUnits(value: string): number | null {
   const match = /^(\d{0,9})(?:\.(\d{1,2}))?$/.exec(value.trim());

@@ -73,6 +73,8 @@ export function TakeBooking({
   const [on, setOn] = useState(day);
   const [at, setAt] = useState('');
   const [deliveryDate, setDeliveryDate] = useState('');
+  const [outfits, setOutfits] = useState('');
+  const [picturesTotal, setPicturesTotal] = useState('');
   const [packages, setPackages] = useState<PackageQuantity[]>([]);
   const [crew, setCrew] = useState<Mate[]>([]);
   /*
@@ -135,6 +137,14 @@ export function TakeBooking({
       setProblem('A client needs a phone number.');
       return;
     }
+    if (outfits.trim() && !/^\d+$/.test(outfits.trim())) {
+      setProblem('Enter a whole number of outfits.');
+      return;
+    }
+    if (picturesTotal.trim() && !/^\d+$/.test(picturesTotal.trim())) {
+      setProblem('Enter a whole total number of pictures.');
+      return;
+    }
     setProblem(null);
     const fields = new FormData(event.currentTarget);
     const billing = issueNow ? fields : undefined;
@@ -155,6 +165,8 @@ export function TakeBooking({
           on: on || null,
           at: at || null,
           deliveryDate: deliveryDate || null,
+          outfits: outfits.trim() ? Number(outfits) : null,
+          picturesTotal: picturesTotal.trim() ? Number(picturesTotal) : null,
           packages: pickedPackages,
           crew: crew.map(({ personId }) => ({ personId })),
           domainIds,
@@ -323,6 +335,24 @@ export function TakeBooking({
               hint="The day the occasion falls on. Not the day the studio works, which is above — they differ for a pre-wedding session."
               onChange={(next) => { setOccasionRows(next); setProblem(null); }}
             />
+
+            <label className="q-auth-field">
+              <span className="q-label">Number of outfits</span>
+              <input
+                className="q-input" type="number" min="0" step="1" inputMode="numeric"
+                value={outfits} disabled={working} placeholder="Not recorded"
+                onChange={(e) => { setOutfits(e.target.value); setProblem(null); }}
+              />
+            </label>
+
+            <label className="q-auth-field">
+              <span className="q-label">Total number of pictures</span>
+              <input
+                className="q-input" type="number" min="0" step="1" inputMode="numeric"
+                value={picturesTotal} disabled={working} placeholder="Not recorded"
+                onChange={(e) => { setPicturesTotal(e.target.value); setProblem(null); }}
+              />
+            </label>
 
             {activeForm.askDetails && (
               <label className="q-auth-field" key={activeForm.id}>

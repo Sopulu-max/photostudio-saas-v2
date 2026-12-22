@@ -6,7 +6,7 @@ import { InvoiceFields, PaymentFields } from '@/components/InvoiceFields';
 import { InvoicePaymentHistory } from '@/components/InvoicePaymentHistory';
 import { PackageLines } from '@/components/PackageLines';
 import { issueInvoice, recordPayment, voidInvoice, voidPayment } from '@/weave/payments/actions';
-import { invoiceBalance, type BookingBilling } from '@/weave/payments/shape';
+import { extraPictures, invoiceBalance, sayExtraPictures, type BookingBilling } from '@/weave/payments/shape';
 
 type Panel = 'issue' | 'additional' | null;
 type Confirm =
@@ -32,6 +32,10 @@ export function BookingPayments({ bookingId, billing, origin, today }: {
   const activeInvoices = invoices.filter((invoice) => invoice.voidedAt === null).reverse();
   const archived = invoices.filter((invoice) => invoice.voidedAt !== null);
   const additionalCurrency = activeInvoices[0]?.currency ?? null;
+  const picturesAgreed = billing?.picturesTotal ?? null;
+  const picturesSelected = billing?.selectedPictures ?? 0;
+  const picturesBilled = billing?.billedAdditionalPictures ?? 0;
+  const picturesExtra = extraPictures(picturesAgreed, picturesSelected, picturesBilled);
 
   const open = (next: Panel) => {
     setPanel(next);
@@ -205,24 +209,29 @@ export function BookingPayments({ bookingId, billing, origin, today }: {
       })}
 
       {billing?.confirmed && activeInvoices.length > 0 && panel !== 'additional' && (
-        <div className="q-row">
-          <button className="q-btn q-btn-secondary q-btn-sm" type="button" disabled={working} onClick={() => open('additional')}>
-            Bill additional work
-          </button>
+        <div className="q-stack q-stack-xs">
+          <p className="q-meta">
+            {picturesAgreed === null
+              ? 'Total number of pictures agreed is not recorded for this booking.'
+              : `${picturesAgreed} pictures agreed · ${picturesSelected} selected${picturesBilled > 0 ? ` · ${picturesBilled} already billed` : ''}${picturesExtra > 0 ? ` · ${sayExtraPictures(picturesExtra)}` : ''}`}
+          </p>
+          <div className="q-row">
+            <button
+              className="q-btn q-btn-secondary q-btn-sm" type="button" disabled={working || picturesExtra < 1}
+              onClick={() => open('additional')}
+            >
+              Bill additional pictures
+            </button>
+          </div>
         </div>
       )}
       {billing?.confirmed && activeInvoices.length > 0 && panel === 'additional' && additionalCurrency && (
         <form className="q-stack q-stack-sm" onSubmit={onIssue} aria-labelledby="additional-billing-heading">
-          <h3 className="q-reading" id="additional-billing-heading">Bill additional work</h3>
-          <p className="q-meta">Work beyond what this booking was originally agreed for, billed on the same booking.</p>
+          <h3 className="q-reading" id="additional-billing-heading">Bill additional pictures</h3>
+          <p className="q-meta">
+            {`${picturesAgreed} pictures agreed · ${picturesSelected} selected · ${sayExtraPictures(picturesExtra)}.`}
+          </p>
           <div className="q-invoice-fields">
-            <label className="q-field">
-              <span className="q-label">Description</span>
-              <input
-                className="q-input" type="text" name="description" required maxLength={500}
-                placeholder="e.g. Extra photos delivered after the shoot" disabled={working}
-              />
-            </label>
             <label className="q-field">
               <span className="q-label">Amount ({additionalCurrency})</span>
               <input className="q-input" type="number" name="total" min="0.01" step="0.01" required disabled={working} />

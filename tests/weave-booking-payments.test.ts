@@ -137,7 +137,7 @@ it('scopes invoices, serializes payments, and preserves corrected entries', asyn
   const { data: person } = await db.from('people').insert({ studio_id: studioId, name: 'Test client' })
     .select('id').single().throwOnError();
   const { data: bookings } = await db.from('bookings').insert([
-    { studio_id: studioId, client_id: person.id, accepted_at: `${date}T00:00:00Z` },
+    { studio_id: studioId, client_id: person.id, accepted_at: `${date}T00:00:00Z`, pictures_total: 1 },
     { studio_id: studioId, client_id: person.id, accepted_at: null },
   ]).select('id, accepted_at').throwOnError();
   const bookingId = bookings.find((booking) => booking.accepted_at)!.id;
@@ -154,12 +154,50 @@ it('scopes invoices, serializes payments, and preserves corrected entries', asyn
   expect((await db.rpc('issue_booking_invoice', { ...draft, p_booking_id: pendingId })).error?.code).toBe('P0001');
   expect((await db.rpc('issue_booking_invoice', { ...draft, p_studio_id: otherStudioId })).error?.code).toBe('P0001');
   await db.rpc('issue_booking_invoice', draft).throwOnError();
-  /* A second invoice on the same booking is additional billing, not a refusal. */
+  /* A second invoice is additional-picture billing only when a submitted
+   * selection exceeds the agreed total; without that fact it refuses. */
+  expect((await db.rpc('issue_booking_invoice', draft)).error?.code).toBe('P0001');
+
+  const { data: gallery } = await db.from('galleries').insert({
+    studio_id: studioId, booking_id: bookingId, name: 'Portrait session gallery',
+  }).select('id').single().throwOnError();
+  const { data: section } = await db.from('gallery_sections').insert({
+    studio_id: studioId, gallery_id: gallery.id, name: 'Gallery',
+  }).select('id').single().throwOnError();
+  const { data: selectedFiles } = await db.from('files').insert([1, 2].map((n) => ({
+    studio_id: studioId,
+    booking_id: bookingId,
+    storage_path: `${studioId}/${bookingId}/selected-${n}.jpg`,
+    name: `selected-${n}.jpg`,
+    mime_type: 'image/jpeg',
+    added_by: person.id,
+  }))).select('id').throwOnError();
+  await db.from('gallery_files').insert(
+    selectedFiles.map((file, index) => ({
+      studio_id: studioId, gallery_id: gallery.id, section_id: section.id, file_id: file.id, position: index,
+    })),
+  ).throwOnError();
+  const { data: selection } = await db.from('gallery_collections').insert({
+    studio_id: studioId,
+    gallery_id: gallery.id,
+    person_id: person.id,
+    name: 'Client selection',
+    kind: 'selection',
+    max_items: 2,
+    submitted_at: new Date().toISOString(),
+  }).select('id').single().throwOnError();
+  await db.from('gallery_collection_files').insert(
+    selectedFiles.map((file) => ({
+      studio_id: studioId, gallery_id: gallery.id, collection_id: selection.id, file_id: file.id,
+    })),
+  ).throwOnError();
   await db.rpc('issue_booking_invoice', draft).throwOnError();
-  const { data: additional } = await db.from('booking_invoices').select('id, number, package_lines')
+  /* The one excess picture is now billed; issuing again must refuse. */
+  expect((await db.rpc('issue_booking_invoice', draft)).error?.code).toBe('P0001');
+  const { data: additional } = await db.from('booking_invoices').select('id, number, package_lines, additional_pictures')
     .eq('studio_id', studioId).eq('booking_id', bookingId)
     .order('number', { ascending: false }).limit(1).single().throwOnError();
-  expect(additional).toMatchObject({ number: 2, package_lines: [] });
+  expect(additional).toMatchObject({ number: 2, package_lines: [], additional_pictures: 1 });
   await db.rpc('void_booking_invoice', {
     p_studio_id: studioId, p_booking_id: bookingId, p_actor_id: person.id, p_invoice_id: additional.id,
   }).throwOnError();

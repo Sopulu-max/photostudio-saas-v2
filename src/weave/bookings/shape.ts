@@ -116,6 +116,10 @@ export type BookingCard = {
   serviceCategoryName: string | null;
   /** The day the studio promises to deliver this job. Null is no promise made yet. */
   deliveryDate: string | null;
+  /** Outfits agreed for this booking, as stated. Null until recorded. */
+  outfits: number | null;
+  /** Total pictures agreed for this booking, as stated. Null until recorded. */
+  picturesTotal: number | null;
 };
 
 export type BookingListEntry = BookingCard & {
@@ -348,6 +352,19 @@ export function sayHeld(ahead: BookingCard[], before: number): string {
     day: 'numeric', month: 'long',
   });
   return `${held}, next on ${when}.`;
+}
+
+/**
+ * Outfits and pictures agreed for a booking, said as one statement — or
+ * nothing, when neither was recorded. Counted plainly, in the studio's
+ * numbers, not padded into a sentence about them.
+ */
+export function sayCounts(outfits: number | null, picturesTotal: number | null): string | null {
+  const said = [
+    outfits !== null ? `${outfits} ${outfits === 1 ? 'outfit' : 'outfits'}` : null,
+    picturesTotal !== null ? `${picturesTotal} ${picturesTotal === 1 ? 'picture' : 'pictures'}` : null,
+  ].filter(Boolean);
+  return said.length ? said.join(' · ') : null;
 }
 
 /** Earlier work, said only when there is some. */

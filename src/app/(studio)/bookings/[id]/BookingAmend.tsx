@@ -3,22 +3,19 @@
 import { useState, useTransition } from 'react';
 import { BookingOccasionFields, blankOccasion, writtenOccasions } from '@/components/BookingOccasionFields';
 import { amendBooking, type BookingDetail } from '@/weave/bookings/actions';
+import { sayCounts, sayDelivery, sayOccasion, sayStage, sayWhen } from '@/weave/bookings/shape';
 import { BookingStagePicker } from '../BookingStagePicker';
+import { useBookingEdit } from './BookingEditGate';
 
 /**
- * Changing what a booking says, in place.
+ * The booking's recorded facts.
  *
- * IN THE ORDER THE BOOKING WAS WRITTEN IN. The form that starts one walks
- * client, then date and time, then occasion, then team, then package, then
- * notes — and this read back notes, occasion, date, which is the same booking
- * described in a different order by the same app. Status comes last because
- * it is the one thing here that was never asked at the start.
- *
- * Saving is explicit rather than on every keystroke: a studio's notes are
- * written while somebody is on the phone, and a field that commits half a
- * sentence records half a sentence.
+ * They are read-only until the header's single Edit booking action opens
+ * this card. Saving writes the whole amend payload through amendBooking;
+ * Cancel restores the recorded values locally and closes editing.
  */
 export function BookingAmend({ booking, occasions }: { booking: BookingDetail; occasions: string[] }) {
+  const { editing, endEditing } = useBookingEdit();
   const [wants, setWants] = useState(booking.wants ?? '');
   const [occasionRows, setOccasionRows] = useState(
     () => (booking.occasions.length > 0
@@ -29,8 +26,42 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
   /* Sliced to HH:MM — an <input type="time"> will not take "14:00:00". */
   const [at, setAt] = useState(booking.at?.slice(0, 5) ?? '');
   const [deliveryDate, setDeliveryDate] = useState(booking.deliveryDate ?? '');
+  const [outfits, setOutfits] = useState(booking.outfits === null ? '' : String(booking.outfits));
+  const [picturesTotal, setPicturesTotal] = useState(booking.picturesTotal === null ? '' : String(booking.picturesTotal));
   const [problem, setProblem] = useState<string | null>(null);
   const [working, start] = useTransition();
+  const [editingFor, setEditingFor] = useState(booking.id);
+
+  if (editing && editingFor !== booking.id) {
+    setEditingFor(booking.id);
+    setWants(booking.wants ?? '');
+    setOccasionRows(
+      booking.occasions.length > 0
+        ? booking.occasions.map(({ occasion, occasionOn }) => ({ occasion: occasion ?? '', occasionOn: occasionOn ?? '' }))
+        : [blankOccasion()],
+    );
+    setOn(booking.on ?? '');
+    setAt(booking.at?.slice(0, 5) ?? '');
+    setDeliveryDate(booking.deliveryDate ?? '');
+    setOutfits(booking.outfits === null ? '' : String(booking.outfits));
+    setPicturesTotal(booking.picturesTotal === null ? '' : String(booking.picturesTotal));
+    setProblem(null);
+  }
+
+  const restoreRecorded = () => {
+    setWants(booking.wants ?? '');
+    setOccasionRows(
+      booking.occasions.length > 0
+        ? booking.occasions.map(({ occasion, occasionOn }) => ({ occasion: occasion ?? '', occasionOn: occasionOn ?? '' }))
+        : [blankOccasion()],
+    );
+    setOn(booking.on ?? '');
+    setAt(booking.at?.slice(0, 5) ?? '');
+    setDeliveryDate(booking.deliveryDate ?? '');
+    setOutfits(booking.outfits === null ? '' : String(booking.outfits));
+    setPicturesTotal(booking.picturesTotal === null ? '' : String(booking.picturesTotal));
+    setProblem(null);
+  };
 
   const recordedOccasions = writtenOccasions(
     booking.occasions.map(({ occasion, occasionOn }) => ({ occasion: occasion ?? '', occasionOn: occasionOn ?? '' })),
@@ -39,7 +70,9 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
     || JSON.stringify(writtenOccasions(occasionRows)) !== JSON.stringify(recordedOccasions)
     || on !== (booking.on ?? '')
     || at !== (booking.at?.slice(0, 5) ?? '')
-    || deliveryDate !== (booking.deliveryDate ?? '');
+    || deliveryDate !== (booking.deliveryDate ?? '')
+    || outfits !== (booking.outfits === null ? '' : String(booking.outfits))
+    || picturesTotal !== (booking.picturesTotal === null ? '' : String(booking.picturesTotal));
 
   const save = () => {
     setProblem(null);
@@ -52,15 +85,75 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
           on: on || null,
           at: at || null,
           deliveryDate: deliveryDate || null,
+          outfits: outfits.trim() ? Number(outfits) : null,
+          picturesTotal: picturesTotal.trim() ? Number(picturesTotal) : null,
         });
+        endEditing();
       } catch (err) {
         setProblem(err instanceof Error ? err.message : 'Could not save that');
       }
     });
   };
 
+  const cancel = () => {
+    restoreRecorded();
+    endEditing();
+  };
+
+  if (!editing) {
+    return (
+      <section className="q-card q-stack q-stack-sm" aria-labelledby="booking-amend-heading">
+        <h2 id="booking-amend-heading" className="q-section-title">Booking details</h2>
+
+        <div className="q-field">
+          <span className="q-label">Date</span>
+          <p className="q-meta">{sayWhen(booking.on, booking.at)}</p>
+        </div>
+
+        <div className="q-field">
+          <span className="q-label">Occasions</span>
+          <p className="q-meta">{sayOccasion(booking.occasions, booking.on) ?? 'No occasions recorded'}</p>
+        </div>
+
+        <div className="q-field">
+          <span className="q-label">Delivery date</span>
+          <p className="q-meta">{sayDelivery(booking.deliveryDate)}</p>
+        </div>
+
+        <div className="q-field">
+          <span className="q-label">Number of outfits</span>
+          <p className="q-meta">{booking.outfits === null ? 'Not recorded' : booking.outfits}</p>
+        </div>
+
+        <div className="q-field">
+          <span className="q-label">Total number of pictures</span>
+          <p className="q-meta">{booking.picturesTotal === null ? 'Not recorded' : booking.picturesTotal}</p>
+        </div>
+
+        <div className="q-field">
+          <span className="q-label">Notes</span>
+          <p className="q-meta">{booking.wants ?? 'No notes.'}</p>
+        </div>
+
+        <div className="q-field">
+          <span className="q-label">Status</span>
+          <p className="q-meta">{sayStage(booking.stage)}</p>
+        </div>
+
+        {sayCounts(booking.outfits, booking.picturesTotal) && (
+          <p className="q-meta-sm">{sayCounts(booking.outfits, booking.picturesTotal)}</p>
+        )}
+      </section>
+    );
+  }
+
   return (
-    <section className="q-card q-stack q-stack-sm">
+    <section className="q-card q-stack q-stack-sm" aria-labelledby="booking-amend-heading">
+      <div className="q-row q-row-between">
+        <h2 id="booking-amend-heading" className="q-section-title">Booking details</h2>
+        <span className="q-meta-sm">Editing</span>
+      </div>
+
       <div className="q-field">
         <label className="q-label" htmlFor="on">Date</label>
         <input
@@ -97,6 +190,26 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
       </div>
 
       <div className="q-field">
+        <label className="q-label" htmlFor="outfits">Number of outfits</label>
+        <input
+          className="q-input q-input-sm" id="outfits" type="number" min="0" step="1" inputMode="numeric"
+          value={outfits} placeholder="Not recorded"
+          onChange={(e) => { setOutfits(e.target.value); setProblem(null); }}
+          disabled={working}
+        />
+      </div>
+
+      <div className="q-field">
+        <label className="q-label" htmlFor="picturesTotal">Total number of pictures</label>
+        <input
+          className="q-input q-input-sm" id="picturesTotal" type="number" min="0" step="1" inputMode="numeric"
+          value={picturesTotal} placeholder="Not recorded"
+          onChange={(e) => { setPicturesTotal(e.target.value); setProblem(null); }}
+          disabled={working}
+        />
+      </div>
+
+      <div className="q-field">
         <label className="q-label" htmlFor="wants">Notes</label>
         <input
           className="q-input"
@@ -114,17 +227,27 @@ export function BookingAmend({ booking, occasions }: { booking: BookingDetail; o
         <span className="q-meta">
           {working ? 'Saving' : unsaved ? 'Not saved yet' : 'Saved'}
         </span>
-        <button
-          className="q-btn q-btn-primary q-btn-sm"
-          type="button"
-          onClick={save}
-          disabled={working || !unsaved}
-        >
-          Save
-        </button>
+        <span className="q-row q-row-sm">
+          <button
+            type="button"
+            className="q-btn q-btn-ghost q-btn-sm"
+            onClick={cancel}
+            disabled={working}
+          >
+            Cancel
+          </button>
+          <button
+            className="q-btn q-btn-primary q-btn-sm"
+            type="button"
+            onClick={save}
+            disabled={working || !unsaved}
+          >
+            Save
+          </button>
+        </span>
       </div>
 
-      {problem && <p className="q-meta">{problem}</p>}
+      {problem && <p className="q-meta" role="alert">{problem}</p>}
     </section>
   );
 }

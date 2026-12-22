@@ -56,6 +56,7 @@ export function matchesSearch(booking: BookingListEntry, query: string): boolean
     sayStage(booking.stage), booking.stage,
     sayTurn(booking.turn), booking.turn,
     ...booking.domainNames, booking.serviceCategoryName, booking.deliveryDate,
+    booking.outfits, booking.picturesTotal,
   ].filter(Boolean).join(' ').toLowerCase();
   return terms.every((term) => haystack.includes(term));
 }

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect, notFound } from 'next/navigation';
 import { readBooking } from '@/weave/bookings/actions';
 import { whoIsAsking } from '@/weave/studio';
-import { BOOKING_STAGES, sayDelivery, sayOccasion, sayWhen } from '@/weave/bookings/shape';
+import { BOOKING_STAGES, sayCounts, sayDelivery, sayOccasion, sayWhen } from '@/weave/bookings/shape';
 import { headers } from 'next/headers';
 import { filesForJob } from '@/weave/files/actions';
 import { galleriesForJob, galleryActivityForJob, galleryTemplates } from '@/weave/galleries/actions';
@@ -16,6 +16,7 @@ import { BookingAnswers } from '@/components/BookingAnswers';
 import { BookingFormAnswers } from '@/components/BookingFormAnswers';
 import { BookingAmend } from './BookingAmend';
 import { BookingClassification } from './BookingClassification';
+import { BookingEditButton, BookingEditProvider } from './BookingEditGate';
 import { BookingPayments } from './BookingPayments';
 import { BookingPackages } from './BookingPackages';
 import { Crew } from './Crew';
@@ -59,6 +60,8 @@ function say(action: string, payload: Record<string, unknown>): string {
       if ('occasion_on' in payload) changed.push('the occasion date');
     }
     if ('delivery_date' in payload) changed.push('the delivery date');
+    if ('outfits' in payload) changed.push('the number of outfits');
+    if ('pictures_total' in payload) changed.push('the total number of pictures');
     return changed.length ? `Changed ${changed.join(' and ')}` : 'Changed';
   }
   return action.replace(/_/g, ' ');
@@ -110,6 +113,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const today = new Date().toLocaleDateString('en-CA');
 
   return (
+    <BookingEditProvider>
     <div className="q-page q-page-narrow">
       <header className="q-page-header">
         <div>
@@ -144,8 +148,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           </p>
           <p className="q-meta">{sayWhen(booking.on, booking.at)}</p>
           <p className="q-meta">{sayDelivery(booking.deliveryDate)}</p>
+          {sayCounts(booking.outfits, booking.picturesTotal) && (
+            <p className="q-meta">{sayCounts(booking.outfits, booking.picturesTotal)}</p>
+          )}
         </div>
-        <Link className="q-btn q-btn-secondary q-btn-sm" href="#booking-payments">Payments</Link>
+        <span className="q-row q-row-sm">
+          <BookingEditButton />
+          <Link className="q-btn q-btn-secondary q-btn-sm" href="#booking-payments">Payments</Link>
+        </span>
       </header>
 
       {/*
@@ -212,5 +222,6 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       </section>
       </div>
     </div>
+    </BookingEditProvider>
   );
 }
