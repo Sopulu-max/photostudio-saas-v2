@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Copy, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Copy, Mail, MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { useState, useTransition } from 'react';
 import { BookingIntakeFields } from '@/components/BookingIntakeFields';
 import { PickPackage } from '@/components/PickPackage';
 import { saveBookingForm } from '@/weave/bookings/forms';
+import { bookingFormShare } from '@/weave/bookings/shareForm';
 import { adjustPackageQuantity, selectedPackageLines, type PackageChoice } from '@/weave/bookings/packageSelection';
 import type { PackageQuantity } from '@/weave/bookings/shape';
 import {
@@ -117,6 +118,8 @@ export function BookingFormEditor({ form, studioName, origin, catalogue, domains
           <input className="q-input" value={`${origin}${path}`} readOnly onFocus={(event) => event.currentTarget.select()} />
         </label>
         <button className="q-btn q-btn-secondary q-btn-sm" type="button" onClick={() => void copyLink()}><Copy size={15} aria-hidden="true" /> Copy link</button>
+        <a href={bookingFormShare({ studioName, title: saved.title, url: `${origin}${path}` }).whatsappUrl} target="_blank" rel="noreferrer" className="q-btn q-btn-secondary q-btn-sm"><MessageCircle size={15} aria-hidden="true" /> WhatsApp</a>
+        <a href={bookingFormShare({ studioName, title: saved.title, url: `${origin}${path}` }).emailUrl} className="q-btn q-btn-secondary q-btn-sm"><Mail size={15} aria-hidden="true" /> Email</a>
         <a href={path} target="_blank" rel="noreferrer" className="q-btn q-btn-ghost q-btn-sm">Open form <ArrowUpRight size={15} aria-hidden="true" /></a>
       </div>}
       <div className="q-bookform-builder">

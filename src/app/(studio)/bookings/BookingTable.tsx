@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { PersonAvatar } from '@/components/PersonAvatar';
-import { sayTurn, sayWhen, type BookingListEntry } from '@/weave/bookings/shape';
-import { occasionText, type RegisterSort } from '@/weave/bookings/register';
+import { sayTurn, type BookingListEntry } from '@/weave/bookings/shape';
+import { bookingDateFacts, occasionText, type DateField, type RegisterSort } from '@/weave/bookings/register';
 import { BookingStagePicker } from './BookingStagePicker';
 
 type Column = {
@@ -27,9 +27,10 @@ function SortArrow({ active, descending }: { active: boolean; descending: boolea
   return <Icon className="q-bookings-sort-arrow" size={12} aria-hidden="true" />;
 }
 
-export function BookingTable({ bookings, sort, onSort }: {
+export function BookingTable({ bookings, sort, dateField, onSort }: {
   bookings: BookingListEntry[];
   sort: RegisterSort;
+  dateField: DateField;
   onSort: (sort: RegisterSort) => void;
 }) {
   const isActive = (column: Column) =>
@@ -68,7 +69,6 @@ export function BookingTable({ bookings, sort, onSort }: {
         <tbody>
           {bookings.map((booking) => {
             const name = booking.clientName ?? 'No client';
-            const time = booking.at?.slice(0, 5);
             return (
               <tr key={booking.id}>
                 <td>
@@ -83,13 +83,16 @@ export function BookingTable({ bookings, sort, onSort }: {
                   </Link>
                 </td>
                 <td>
-                  <Link className="q-bookings-cell-link q-plain-link" href={`/bookings/${booking.id}`}>
-                    <time dateTime={booking.on && time ? `${booking.on}T${time}` : booking.on ?? undefined}>
-                      {sayWhen(booking.on, booking.at)}
-                    </time>
-                    {booking.deliveryDate && (
-                      <span className="q-meta-sm"> · Delivery {sayWhen(booking.deliveryDate, null)}</span>
-                    )}
+                  <Link className="q-bookings-cell-link q-plain-link q-bookings-date-facts" href={`/bookings/${booking.id}`}>
+                    {bookingDateFacts(booking).map((fact) => (
+                      <span
+                        key={`${fact.field}-${fact.label}`}
+                        className="q-bookings-date-fact"
+                        data-matched={dateField === 'any' || dateField === fact.field ? true : undefined}
+                      >
+                        {fact.label}
+                      </span>
+                    ))}
                   </Link>
                 </td>
                 <td>

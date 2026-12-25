@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { sayWhen, type BookingListEntry } from '@/weave/bookings/shape';
-import { boardColumns, occasionText, turnMarker, type RegisterSort } from '@/weave/bookings/register';
+import { boardColumns, occasionText, turnMarker, type DateField, type RegisterSort } from '@/weave/bookings/register';
 import { BookingStagePicker } from './BookingStagePicker';
 
 function BoardCard({ booking }: { booking: BookingListEntry }) {
@@ -31,11 +31,12 @@ function BoardCard({ booking }: { booking: BookingListEntry }) {
   );
 }
 
-export function BookingBoard({ bookings, sort }: {
+export function BookingBoard({ bookings, sort, dateField }: {
   bookings: BookingListEntry[];
   sort: RegisterSort;
+  dateField: DateField;
 }) {
-  const columns = boardColumns(bookings, sort);
+  const columns = boardColumns(bookings, sort, dateField);
 
   return (
     <div className="q-board q-bookings-board">

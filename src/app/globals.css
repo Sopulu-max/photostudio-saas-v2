@@ -428,6 +428,15 @@ a { color: inherit; }
 }
 .q-bookings-search button:hover { color: var(--ink); background: var(--paper-2); }
 .q-bookings-toolbar-facets { border-top: 1px solid var(--line); align-items: flex-start; }
+.q-bookings-toolbar-dates { border-bottom: 1px solid var(--line); align-items: flex-start; padding-bottom: 14px; }
+.q-bookings-toolbar-search { border-bottom: 1px solid var(--line); }
+.q-bookings-dates-facet { gap: 8px; }
+.q-bookings-date-fields { width: fit-content; }
+.q-bookings-date-custom { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.q-bookings-result-count { margin: 0; font-size: .8rem; font-weight: 500; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.q-bookings-date-facts { display: grid; gap: 2px; }
+.q-bookings-date-fact { font-size: .82rem; color: var(--ink-dim); white-space: nowrap; }
+.q-bookings-date-fact[data-matched] { color: var(--ink); font-weight: 600; }
 .q-bookings-facet { display: grid; gap: 6px; min-width: 0; }
 .q-bookings-facet-label { font-size: .72rem; font-weight: 500; color: var(--ink-dim); }
 .q-bookings-stage-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -522,7 +531,7 @@ a { color: inherit; }
 .q-bookings-table tbody tr:hover { background: var(--hover); }
 .q-bookings-table td:first-child { min-width: 170px; }
 .q-bookings-table td:nth-child(2) { min-width: 180px; }
-.q-bookings-table td:nth-child(3) { white-space: nowrap; }
+.q-bookings-table td:nth-child(3) { white-space: nowrap; min-width: 230px; }
 .q-bookings-th-sort {
   display: inline-flex; align-items: center; gap: 5px; padding: 0;
   background: none; border: 0; font: inherit; color: inherit; cursor: pointer;
@@ -637,6 +646,10 @@ a { color: inherit; }
   white-space: nowrap; color: var(--ink-dim); font-size: .73rem;
 }
 .q-bookform-status[data-live] { background: var(--tint); color: var(--ink); }
+.q-bookform-row-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 0 clamp(12px, 2vw, 23px) 12px;
+}
 .q-bookform-open { color: var(--ink-faint); }
 .q-bookform-editor-heading { margin-bottom: 6px; align-items: center; flex-wrap: wrap; }
 .q-bookform-title { display: flex; flex-wrap: wrap; align-items: center; gap: 11px; min-width: 0; overflow-wrap: anywhere; }

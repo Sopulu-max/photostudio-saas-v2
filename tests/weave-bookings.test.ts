@@ -3,9 +3,10 @@ import {
   groupOccasions, occasionKey, sayTurn, type BookingListEntry,
 } from '@/weave/bookings/shape';
 import {
-  applyRegisterFilters, boardColumns, domainFacets, facetCounts, filterBookings, groupAgenda,
-  hasActiveFilters, matchesSearch, occasionFacets, occasionText, orderBookings,
-  scheduleOf, turnMarker, upcomingOccasions,
+  applyRegisterFilters, boardColumns, bookingDateFacts, bookingDates, dateBounds, domainFacets, facetCounts,
+  filterBookings, groupAgenda,
+  hasActiveFilters, matchesDateFilter, matchesSearch, occasionFacets, occasionText, orderBookings,
+  scheduleOf, shiftDay, turnMarker, upcomingOccasions,
   type RegisterFilters,
 } from '@/weave/bookings/register';
 
@@ -30,7 +31,8 @@ const booking = (over: Partial<BookingListEntry> = {}): BookingListEntry => ({
 });
 
 const filters = (over: Partial<RegisterFilters> = {}): RegisterFilters => ({
-  schedule: 'all', stages: [], turn: 'all', occasions: [], domains: [], query: '', sort: 'soonest', ...over,
+  schedule: 'all', stages: [], turn: 'all', occasions: [], domains: [], query: '', sort: 'soonest',
+  dateField: 'scheduled', dateRange: 'all', dateFrom: '', dateTo: '', undatedOnly: false, ...over,
 });
 
 describe('sayTurn', () => {
@@ -381,5 +383,138 @@ describe('service domains', () => {
     expect(matchesSearch(rows[1], 'videography')).toBe(true);
     expect(matchesSearch(rows[1], 'weddings')).toBe(true);
     expect(matchesSearch(rows[2], 'videography')).toBe(false);
+  });
+});
+
+describe('dateBounds', () => {
+  /* today is Saturday 2026-12-12 in every row above. */
+  it('spans today and tomorrow as single days', () => {
+    expect(dateBounds('today', today)).toEqual({ from: '2026-12-12', to: '2026-12-12' });
+    expect(dateBounds('tomorrow', today)).toEqual({ from: '2026-12-13', to: '2026-12-13' });
+  });
+
+  it('runs this week Monday to Sunday', () => {
+    expect(dateBounds('this-week', today)).toEqual({ from: '2026-12-07', to: '2026-12-13' });
+    expect(dateBounds('this-week', '2026-12-13')).toEqual({ from: '2026-12-07', to: '2026-12-13' });
+    expect(dateBounds('this-week', '2026-12-14')).toEqual({ from: '2026-12-14', to: '2026-12-20' });
+  });
+
+  it('spans the next seven and thirty days from today, inclusive', () => {
+    expect(dateBounds('next-7', today)).toEqual({ from: '2026-12-12', to: '2026-12-18' });
+    expect(dateBounds('next-30', today)).toEqual({ from: '2026-12-12', to: '2027-01-10' });
+    expect(dateBounds('past-30', today)).toEqual({ from: '2026-11-13', to: '2026-12-12' });
+  });
+
+  it('spans the calendar month', () => {
+    expect(dateBounds('this-month', today)).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(dateBounds('this-month', '2027-02-10')).toEqual({ from: '2027-02-01', to: '2027-02-28' });
+  });
+
+  it('opens the custom range on either side and reads a backwards range either way', () => {
+    expect(dateBounds('custom', today, '2026-12-20', '')).toEqual({ from: '2026-12-20', to: null });
+    expect(dateBounds('custom', today, '', '2026-12-20')).toEqual({ from: null, to: '2026-12-20' });
+    expect(dateBounds('custom', today, '2026-12-20', '2026-12-13')).toEqual({ from: '2026-12-13', to: '2026-12-20' });
+    expect(dateBounds('all', today)).toEqual({ from: null, to: null });
+  });
+
+  it('shifts days across month and year ends', () => {
+    expect(shiftDay('2026-12-31', 1)).toBe('2027-01-01');
+    expect(shiftDay('2027-01-01', -1)).toBe('2026-12-31');
+  });
+});
+
+describe('date filtering', () => {
+  const rows = [
+    booking({ id: 'today', on: '2026-12-12' }),
+    booking({ id: 'soon', on: '2026-12-20', occasions: occ('Wedding', '2026-12-20'), deliveryDate: '2027-01-05' }),
+    booking({ id: 'other-occasion', on: '2026-11-30', occasions: occ('Engagement', '2026-12-14'), deliveryDate: null }),
+    booking({ id: 'past', on: '2026-12-01', deliveryDate: '2026-12-25' }),
+    booking({ id: 'undated', on: null, at: null, occasions: occ(null), deliveryDate: null }),
+  ];
+
+  it('narrows the scheduled day to a preset', () => {
+    expect(filterBookings(rows, filters({ dateRange: 'today' }), today).map((r) => r.id)).toEqual(['today']);
+    expect(filterBookings(rows, filters({ dateRange: 'next-7' }), today).map((r) => r.id)).toEqual(['today']);
+    expect(filterBookings(rows, filters({ dateRange: 'this-month' }), today).map((r) => r.id)).toEqual(['today', 'soon', 'past']);
+    expect(filterBookings(rows, filters({ dateRange: 'past-30' }), today).map((r) => r.id)).toEqual(['today', 'other-occasion', 'past']);
+  });
+
+  it('reads the occasion day its own way, apart from the work day', () => {
+    const got = filterBookings(rows, filters({ dateField: 'occasion', dateRange: 'next-7' }), today);
+    expect(got.map((r) => r.id)).toEqual(['other-occasion']);
+    expect(bookingDates(rows[2], 'occasion')).toEqual(['2026-12-14']);
+  });
+
+  it('reads the promised delivery day its own way', () => {
+    const got = filterBookings(rows, filters({ dateField: 'delivery', dateRange: 'this-month' }), today);
+    expect(got.map((r) => r.id)).toEqual(['past']);
+    expect(filterBookings(rows, filters({ dateField: 'delivery', dateRange: 'custom', dateFrom: '2027-01-01' }), today).map((r) => r.id)).toEqual(['soon']);
+  });
+
+  it('matches any of a booking dates under any', () => {
+    const got = filterBookings(rows, filters({ dateField: 'any', dateRange: 'next-7' }), today);
+    expect(got.map((r) => r.id)).toEqual(['today', 'other-occasion']);
+    expect(matchesDateFilter(rows[4], filters({ dateField: 'any', dateRange: 'this-month' }), today)).toBe(false);
+  });
+
+  it('shows only the bookings with no date of the chosen kind', () => {
+    expect(filterBookings(rows, filters({ undatedOnly: true }), today).map((r) => r.id)).toEqual(['undated']);
+    expect(filterBookings(rows, filters({ dateField: 'delivery', undatedOnly: true }), today).map((r) => r.id)).toEqual(['today', 'other-occasion', 'undated']);
+  });
+
+  it('counts each preset with every other filter applied, beside the undated count', () => {
+    const counts = facetCounts(rows, filters({ dateField: 'delivery' }), today);
+    expect(counts.dates.all).toBe(5);
+    expect(counts.dates.today).toBe(0);
+    expect(counts.dates['this-month']).toBe(1);
+    expect(counts.dates['next-30']).toBe(2);
+    expect(counts.undated).toBe(3);
+  });
+
+  it('counts as an active filter only when a range or the absence is chosen', () => {
+    expect(hasActiveFilters(filters({ dateField: 'delivery' }))).toBe(false);
+    expect(hasActiveFilters(filters({ dateRange: 'today' }))).toBe(true);
+    expect(hasActiveFilters(filters({ undatedOnly: true }))).toBe(true);
+    expect(hasActiveFilters(filters({ dateRange: 'custom', dateTo: '2026-12-31' }))).toBe(true);
+  });
+});
+
+describe('date sorting', () => {
+  it('soonest by delivery reads delivery days, and undated deliveries fall last', () => {
+    const rows = [
+      booking({ id: 'later', on: '2026-12-13', deliveryDate: '2027-01-05' }),
+      booking({ id: 'none', on: '2026-12-14', deliveryDate: null }),
+      booking({ id: 'sooner', on: '2026-12-01', deliveryDate: '2026-12-25' }),
+    ];
+    expect(applyRegisterFilters(rows, filters({ dateField: 'delivery', sort: 'soonest' }), today).map((r) => r.id))
+      .toEqual(['sooner', 'later', 'none']);
+    expect(applyRegisterFilters(rows, filters({ dateField: 'delivery', sort: 'latest' }), today).map((r) => r.id))
+      .toEqual(['later', 'sooner', 'none']);
+  });
+
+  it('soonest by occasion reads the soonest occasion day a booking carries', () => {
+    const rows = [
+      booking({ id: 'a', on: '2026-12-13', occasions: occ('Wedding', '2026-12-21') }),
+      booking({ id: 'b', on: '2026-12-20', occasions: [{ occasion: 'Engagement', occasionOn: '2026-12-02' }, { occasion: 'Wedding', occasionOn: '2026-12-25' }] }),
+    ];
+    expect(applyRegisterFilters(rows, filters({ dateField: 'occasion', sort: 'soonest' }), today).map((r) => r.id)).toEqual(['b', 'a']);
+  });
+
+  it('keeps the scheduled section order when scheduled dates are read', () => {
+    const rows = [
+      booking({ id: 'past', on: '2026-12-01' }),
+      booking({ id: 'next', on: '2026-12-13' }),
+    ];
+    expect(applyRegisterFilters(rows, filters({ sort: 'soonest' }), today).map((r) => r.id)).toEqual(['next', 'past']);
+  });
+
+  it('states each date a booking carries as its own fact', () => {
+    expect(bookingDateFacts(booking({
+      on: '2026-12-13', at: '10:00:00',
+      occasions: [{ occasion: 'Engagement', occasionOn: '2026-12-02' }, { occasion: 'Wedding', occasionOn: '2026-12-13' }],
+      deliveryDate: '2027-01-05',
+    })).map((f) => f.field)).toEqual(['scheduled', 'occasion', 'delivery']);
+    expect(bookingDateFacts(booking({ on: null, at: null, occasions: occ(null) })))
+      .toEqual([{ field: 'scheduled', label: 'No date set' }]);
   });
 });

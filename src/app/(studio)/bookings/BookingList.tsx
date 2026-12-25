@@ -7,8 +7,8 @@ import {
   type BookingListEntry, type BookingStage, type Turn,
 } from '@/weave/bookings/shape';
 import {
-  SCHEDULE_VIEWS, applyRegisterFilters, domainFacets, facetCounts, hasActiveFilters, occasionFacets,
-  type RegisterFilters, type RegisterSort, type ScheduleView,
+  DATE_FIELDS, DATE_RANGE_PRESETS, applyRegisterFilters, domainFacets, facetCounts, hasActiveFilters, occasionFacets,
+  type DateField, type DateRangePreset, type RegisterFilters, type RegisterSort,
 } from '@/weave/bookings/register';
 import { BookingAgenda } from './BookingAgenda';
 import { BookingTable } from './BookingTable';
@@ -33,7 +33,6 @@ const sortOptions: { value: RegisterSort; label: string }[] = [
 ];
 
 export function BookingList({ bookings, today }: { bookings: BookingListEntry[]; today: string }) {
-  const [schedule, setSchedule] = useState<ScheduleView>('all');
   const [stages, setStages] = useState<BookingStage[]>([]);
   const [turn, setTurn] = useState<Turn | 'all'>('all');
   const [occasions, setOccasions] = useState<string[]>([]);
@@ -42,10 +41,18 @@ export function BookingList({ bookings, today }: { bookings: BookingListEntry[];
   const [sort, setSort] = useState<RegisterSort>('soonest');
   const [display, setDisplay] = useState<DisplayView>('agenda');
   const [limit, setLimit] = useState(pageSize);
+  const [dateField, setDateField] = useState<DateField>('scheduled');
+  const [dateRange, setDateRange] = useState<DateRangePreset>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [undatedOnly, setUndatedOnly] = useState(false);
 
   const filters = useMemo<RegisterFilters>(
-    () => ({ schedule, stages, turn, occasions, domains, query, sort }),
-    [schedule, stages, turn, occasions, domains, query, sort],
+    () => ({
+      schedule: 'all', stages, turn, occasions, domains, query, sort,
+      dateField, dateRange, dateFrom, dateTo, undatedOnly,
+    }),
+    [stages, turn, occasions, domains, query, sort, dateField, dateRange, dateFrom, dateTo, undatedOnly],
   );
   const counts = useMemo(() => facetCounts(bookings, filters, today), [bookings, filters, today]);
   const occasionChips = useMemo(() => occasionFacets(bookings, filters, today), [bookings, filters, today]);
@@ -74,30 +81,135 @@ export function BookingList({ bookings, today }: { bookings: BookingListEntry[];
     resetLimit();
   }
 
+  function pickDateRange(preset: DateRangePreset) {
+    setDateRange(preset);
+    setUndatedOnly(false);
+    resetLimit();
+  }
+
+  function pickUndated() {
+    setUndatedOnly((prev) => !prev);
+    resetLimit();
+  }
+
   function clearFilters() {
-    setSchedule('all');
     setStages([]);
     setTurn('all');
     setOccasions([]);
     setDomains([]);
     setQuery('');
+    setDateRange('all');
+    setDateFrom('');
+    setDateTo('');
+    setUndatedOnly(false);
+    setDateField('scheduled');
     resetLimit();
   }
 
   return (
     <section aria-label="Booking list" className="q-bookings-register">
-      <div className="q-bookings-toolbar">
-        <div role="group" aria-label="Schedule filters" className="q-bookings-filters">
-          {SCHEDULE_VIEWS.map(({ value, label }) => (
+      <div className="q-bookings-toolbar q-bookings-toolbar-dates">
+        <div className="q-bookings-facet q-bookings-dates-facet">
+          <span className="q-bookings-facet-label">Dates</span>
+          <div role="group" aria-label="Which dates to filter by" className="q-seg q-bookings-date-fields">
+            {DATE_FIELDS.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                className={dateField === value ? 'q-seg-pick q-seg-on' : 'q-seg-pick'}
+                aria-pressed={dateField === value}
+                onClick={() => { setDateField(value); resetLimit(); }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div role="group" aria-label="Date range" className="q-bookings-filters q-bookings-date-presets">
+            {DATE_RANGE_PRESETS.map(({ value, label }) => (
+              <button
+                type="button" key={value}
+                aria-pressed={!undatedOnly && dateRange === value}
+                aria-label={`${label}, ${counts.dates[value]} bookings`}
+                onClick={() => pickDateRange(value)}
+              >
+                {label}<span className="q-bookings-count">{counts.dates[value]}</span>
+              </button>
+            ))}
             <button
-              type="button" key={value}
-              aria-pressed={schedule === value}
-              onClick={() => { setSchedule(value); resetLimit(); }}
+              type="button"
+              aria-pressed={undatedOnly}
+              aria-label={`No date set, ${counts.undated} bookings`}
+              onClick={pickUndated}
             >
-              {label}<span className="q-bookings-count">{counts.schedule[value]}</span>
+              No date set<span className="q-bookings-count">{counts.undated}</span>
             </button>
-          ))}
+          </div>
+          {dateRange === 'custom' && !undatedOnly && (
+            <div className="q-bookings-date-custom">
+              <label className="q-bookings-sort">
+                <span className="q-bookings-facet-label">From</span>
+                <input
+                  type="date" className="q-input q-input-sm"
+                  aria-label="Dates from"
+                  value={dateFrom}
+                  onChange={(event) => { setDateFrom(event.target.value); resetLimit(); }}
+                />
+              </label>
+              <label className="q-bookings-sort">
+                <span className="q-bookings-facet-label">To</span>
+                <input
+                  type="date" className="q-input q-input-sm"
+                  aria-label="Dates to"
+                  value={dateTo}
+                  onChange={(event) => { setDateTo(event.target.value); resetLimit(); }}
+                />
+              </label>
+            </div>
+          )}
         </div>
+
+        <div className="q-bookings-toolbar-end">
+          <label className="q-bookings-sort">
+            <span className="q-bookings-facet-label">Sort</span>
+            <select
+              className="q-input q-input-sm q-bookings-sort-select"
+              aria-label="Sort bookings"
+              value={sort}
+              onChange={(event) => { setSort(event.target.value as RegisterSort); resetLimit(); }}
+            >
+              {sortOptions.map(({ value, label }) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
+
+          <div className="q-seg" role="group" aria-label="View">
+            {displayViews.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                className={display === id ? 'q-seg-pick q-seg-on' : 'q-seg-pick'}
+                aria-pressed={display === id}
+                onClick={() => setDisplay(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {filtered && (
+            <button type="button" className="q-btn q-btn-ghost q-btn-sm" onClick={clearFilters}>
+              Clear filters
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="q-bookings-toolbar q-bookings-toolbar-search">
+        <p className="q-bookings-result-count" role="status">
+          {matches.length} {matches.length === 1 ? 'booking' : 'bookings'}
+          {filtered ? ' matching' : ''}
+        </p>
         <div className="q-bookings-search">
           <Search size={16} aria-hidden="true" />
           <input type="search" aria-label="Search bookings"
@@ -190,42 +302,6 @@ export function BookingList({ bookings, today }: { bookings: BookingListEntry[];
             </div>
           </div>
         )}
-
-        <div className="q-bookings-toolbar-end">
-          <label className="q-bookings-sort">
-            <span className="q-bookings-facet-label">Sort</span>
-            <select
-              className="q-input q-input-sm q-bookings-sort-select"
-              aria-label="Sort bookings"
-              value={sort}
-              onChange={(event) => { setSort(event.target.value as RegisterSort); resetLimit(); }}
-            >
-              {sortOptions.map(({ value, label }) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </label>
-
-          <div className="q-seg" role="group" aria-label="View">
-            {displayViews.map(({ id, label }) => (
-              <button
-                key={id}
-                type="button"
-                className={display === id ? 'q-seg-pick q-seg-on' : 'q-seg-pick'}
-                aria-pressed={display === id}
-                onClick={() => setDisplay(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {filtered && (
-            <button type="button" className="q-btn q-btn-ghost q-btn-sm" onClick={clearFilters}>
-              Clear filters
-            </button>
-          )}
-        </div>
       </div>
 
       {matches.length === 0 ? (
@@ -241,11 +317,11 @@ export function BookingList({ bookings, today }: { bookings: BookingListEntry[];
           )}
         </div>
       ) : display === 'agenda' ? (
-        <BookingAgenda bookings={visible} today={today} showPast={schedule === 'all'} />
+        <BookingAgenda bookings={visible} today={today} showPast />
       ) : display === 'table' ? (
-        <BookingTable bookings={visible} sort={sort} onSort={(next) => { setSort(next); resetLimit(); }} />
+        <BookingTable bookings={visible} sort={sort} dateField={dateField} onSort={(next) => { setSort(next); resetLimit(); }} />
       ) : (
-        <BookingBoard bookings={matches} sort={sort} />
+        <BookingBoard bookings={matches} sort={sort} dateField={dateField} />
       )}
 
       {display !== 'board' && matches.length > limit && (

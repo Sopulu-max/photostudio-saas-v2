@@ -1,5 +1,5 @@
 import {
-  BOOKING_STAGES, groupOccasions, occasionKeysOf, sayOccasion, sayStage, sayTurn,
+  BOOKING_STAGES, groupOccasions, occasionKeysOf, sayOccasion, sayStage, sayTurn, sayWhen,
   type BookingListEntry, type BookingStage, type OccasionCount, type Turn,
 } from './shape';
 
@@ -27,7 +27,41 @@ export type RegisterFilters = {
   domains: string[];
   query: string;
   sort: RegisterSort;
+  /** Which of a booking's dates the date filter reads. Scheduled is the work day. */
+  dateField: DateField;
+  dateRange: DateRangePreset;
+  /** Custom range bounds as YYYY-MM-DD; empty is open on that side. Read only by the custom preset. */
+  dateFrom: string;
+  dateTo: string;
+  /** Show only bookings with no date of the chosen kind. Overrides the range. */
+  undatedOnly: boolean;
 };
+
+/** The dates a booking carries, named as the studio names them. */
+export type DateField = 'scheduled' | 'occasion' | 'delivery' | 'any';
+
+export const DATE_FIELDS: { value: DateField; label: string }[] = [
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'occasion', label: 'Occasion' },
+  { value: 'delivery', label: 'Delivery' },
+  { value: 'any', label: 'Any date' },
+];
+
+/** A span of days the register can be narrowed to, relative to today. */
+export type DateRangePreset =
+  | 'all' | 'today' | 'tomorrow' | 'this-week' | 'next-7' | 'next-30' | 'this-month' | 'past-30' | 'custom';
+
+export const DATE_RANGE_PRESETS: { value: DateRangePreset; label: string }[] = [
+  { value: 'all', label: 'All dates' },
+  { value: 'today', label: 'Today' },
+  { value: 'tomorrow', label: 'Tomorrow' },
+  { value: 'this-week', label: 'This week' },
+  { value: 'next-7', label: 'Next 7 days' },
+  { value: 'next-30', label: 'Next 30 days' },
+  { value: 'this-month', label: 'This month' },
+  { value: 'past-30', label: 'Past 30 days' },
+  { value: 'custom', label: 'Custom' },
+];
 
 export const SCHEDULE_VIEWS: { value: ScheduleView; label: string }[] = [
   { value: 'all', label: 'All bookings' },
@@ -42,6 +76,119 @@ const monthHeading = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'nu
 export function scheduleOf(booking: BookingListEntry, today: string): ScheduleBucket {
   if (!booking.on) return 'unscheduled';
   return booking.on >= today ? 'upcoming' : 'past';
+}
+
+/** The day `delta` days from a YYYY-MM-DD day, computed in UTC so the answer never moves with the clock. */
+export function shiftDay(day: string, delta: number): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + delta);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * The inclusive span a preset stands for. `null` on a side is open. This week
+ * runs Monday to Sunday: the studio's own week, the one its opening hours
+ * are written in.
+ */
+export function dateBounds(
+  preset: DateRangePreset,
+  today: string,
+  dateFrom = '',
+  dateTo = '',
+): { from: string | null; to: string | null } {
+  switch (preset) {
+    case 'today':
+      return { from: today, to: today };
+    case 'tomorrow': {
+      const day = shiftDay(today, 1);
+      return { from: day, to: day };
+    }
+    case 'this-week': {
+      const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
+      const from = shiftDay(today, -((dow + 6) % 7));
+      return { from, to: shiftDay(from, 6) };
+    }
+    case 'next-7':
+      return { from: today, to: shiftDay(today, 6) };
+    case 'next-30':
+      return { from: today, to: shiftDay(today, 29) };
+    case 'past-30':
+      return { from: shiftDay(today, -29), to: today };
+    case 'this-month': {
+      const first = `${today.slice(0, 7)}-01`;
+      const last = new Date(`${first}T00:00:00Z`);
+      last.setUTCMonth(last.getUTCMonth() + 1, 0);
+      return { from: first, to: last.toISOString().slice(0, 10) };
+    }
+    case 'custom': {
+      const from = dateFrom || null;
+      const to = dateTo || null;
+      /* A backwards range means the same span read the other way round. */
+      return from && to && from > to ? { from: to, to: from } : { from, to };
+    }
+    case 'all':
+    default:
+      return { from: null, to: null };
+  }
+}
+
+/** Every day a booking carries under one field. Any date is the union of the three. */
+export function bookingDates(booking: BookingListEntry, field: DateField): string[] {
+  if (field === 'occasion') {
+    return booking.occasions.flatMap(({ occasionOn }) => occasionOn ? [occasionOn] : []);
+  }
+  if (field === 'delivery') return booking.deliveryDate ? [booking.deliveryDate] : [];
+  if (field === 'any') {
+    return [
+      ...(booking.on ? [booking.on] : []),
+      ...booking.occasions.flatMap(({ occasionOn }) => occasionOn ? [occasionOn] : []),
+      ...(booking.deliveryDate ? [booking.deliveryDate] : []),
+    ];
+  }
+  return booking.on ? [booking.on] : [];
+}
+
+/** The soonest day a booking carries under one field, or null when it carries none. */
+export function earliestBookingDate(booking: BookingListEntry, field: DateField): string | null {
+  const dates = bookingDates(booking, field);
+  return dates.length ? [...dates].sort()[0] : null;
+}
+
+function withinBounds(day: string, from: string | null, to: string | null): boolean {
+  return (from === null || day >= from) && (to === null || day <= to);
+}
+
+/**
+ * Whether a booking's dates meet the date filter. Undated-only reads the
+ * absence itself: no date of the chosen kind at all. A range reads any one
+ * of the booking's days landing inside it.
+ */
+export function matchesDateFilter(booking: BookingListEntry, filters: RegisterFilters, today: string): boolean {
+  const dates = bookingDates(booking, filters.dateField);
+  if (filters.undatedOnly) return dates.length === 0;
+  if (filters.dateRange === 'all') return true;
+  const { from, to } = dateBounds(filters.dateRange, today, filters.dateFrom, filters.dateTo);
+  return dates.some((day) => withinBounds(day, from, to));
+}
+
+export type BookingDateFact = { field: DateField; label: string };
+
+/**
+ * A booking's dates, each said as the studio said it, for a row to state
+ * structurally: the work day, each occasion day that differs from it in the
+ * studio's own words, and the promised delivery day when one was made.
+ */
+export function bookingDateFacts(booking: BookingListEntry): BookingDateFact[] {
+  const facts: BookingDateFact[] = [{ field: 'scheduled', label: sayWhen(booking.on, booking.at) }];
+  for (const { occasion, occasionOn } of booking.occasions) {
+    if (!occasionOn || occasionOn === booking.on) continue;
+    const day = sayWhen(occasionOn, null);
+    facts.push({ field: 'occasion', label: occasion ? `${occasion}, ${day}` : day });
+  }
+  if (booking.deliveryDate) {
+    facts.push({ field: 'delivery', label: `Delivery ${sayWhen(booking.deliveryDate, null)}` });
+  }
+  return facts;
 }
 
 const sectionRank = (bucket: ScheduleBucket): number =>
@@ -61,7 +208,7 @@ export function matchesSearch(booking: BookingListEntry, query: string): boolean
   return terms.every((term) => haystack.includes(term));
 }
 
-type Facet = 'schedule' | 'stages' | 'turn' | 'occasions' | 'domains';
+type Facet = 'schedule' | 'stages' | 'turn' | 'occasions' | 'domains' | 'dates';
 
 /**
  * The bookings the filters allow. `omit` drops one facet, which is how the
@@ -80,13 +227,15 @@ export function filterBookings(
     if (omit !== 'turn' && filters.turn !== 'all' && booking.turn !== filters.turn) return false;
     if (omit !== 'occasions' && filters.occasions.length > 0 && !occasionKeysOf(booking.occasions).some((key) => filters.occasions.includes(key))) return false;
     if (omit !== 'domains' && filters.domains.length > 0 && !booking.domainIds.some((id) => filters.domains.includes(id))) return false;
+    if (omit !== 'dates' && !matchesDateFilter(booking, filters, today)) return false;
     return matchesSearch(booking, filters.query);
   });
 }
 
 export function hasActiveFilters(filters: RegisterFilters): boolean {
   return filters.schedule !== 'all' || filters.stages.length > 0 || filters.turn !== 'all'
-    || filters.occasions.length > 0 || filters.domains.length > 0 || filters.query.trim() !== '';
+    || filters.occasions.length > 0 || filters.domains.length > 0 || filters.query.trim() !== ''
+    || filters.dateRange !== 'all' || filters.dateFrom !== '' || filters.dateTo !== '' || filters.undatedOnly;
 }
 
 export type FacetCounts = {
@@ -95,6 +244,10 @@ export type FacetCounts = {
   turns: Record<Turn, number>;
   occasions: Record<string, number>;
   domains: Record<string, number>;
+  /** Bookings per date preset, on the chosen date field, every other filter applied. */
+  dates: Record<DateRangePreset, number>;
+  /** Bookings carrying no date of the chosen kind, every other filter applied. */
+  undated: number;
 };
 
 export function facetCounts(
@@ -107,6 +260,7 @@ export function facetCounts(
   const turnBase = filterBookings(bookings, filters, today, 'turn');
   const occasionBase = filterBookings(bookings, filters, today, 'occasions');
   const domainBase = filterBookings(bookings, filters, today, 'domains');
+  const dateBase = filterBookings(bookings, filters, today, 'dates');
 
   const schedule: Record<ScheduleView, number> = {
     all: scheduleBase.length,
@@ -130,7 +284,16 @@ export function facetCounts(
     for (const id of booking.domainIds) domains[id] = (domains[id] ?? 0) + 1;
   }
 
-  return { schedule, stages, turns, occasions, domains };
+  const dates = Object.fromEntries(
+    DATE_RANGE_PRESETS.map(({ value }) => {
+      if (value === 'all') return [value, dateBase.length];
+      const { from, to } = dateBounds(value, today, filters.dateFrom, filters.dateTo);
+      return [value, dateBase.filter((b) => bookingDates(b, filters.dateField).some((day) => withinBounds(day, from, to))).length];
+    }),
+  ) as Record<DateRangePreset, number>;
+  const undated = dateBase.filter((b) => bookingDates(b, filters.dateField).length === 0).length;
+
+  return { schedule, stages, turns, occasions, domains, dates, undated };
 }
 
 /**
@@ -226,15 +389,27 @@ function compareTime(a: BookingListEntry, b: BookingListEntry, direction: 1 | -1
 const stageRank = (stage: BookingStage): number =>
   BOOKING_STAGES.findIndex((s) => s.value === stage);
 
+function compareFieldDay(a: BookingListEntry, b: BookingListEntry, direction: 1 | -1, field: DateField): number {
+  const dayA = earliestBookingDate(a, field);
+  const dayB = earliestBookingDate(b, field);
+  if (dayA === null && dayB === null) return 0;
+  if (dayA === null) return 1;
+  if (dayB === null) return -1;
+  return direction * dayA.localeCompare(dayB);
+}
+
 /**
  * One sort, applied wherever rows are ordered. Undated bookings and unset
  * times fall last in either direction — direction reverses the day, never
- * promotes an absence to the top.
+ * promotes an absence to the top. The day sorts read the chosen date field:
+ * soonest by delivery promises is soonest by delivery, not by shoot day.
  */
-export function compareBookings(a: BookingListEntry, b: BookingListEntry, sort: RegisterSort): number {
+export function compareBookings(
+  a: BookingListEntry, b: BookingListEntry, sort: RegisterSort, field: DateField = 'scheduled',
+): number {
   switch (sort) {
     case 'latest':
-      return compareDay(a, b, -1) || compareTime(a, b, -1);
+      return compareFieldDay(a, b, -1, field) || compareDay(a, b, -1) || compareTime(a, b, -1);
     case 'client':
       return (a.clientName ?? '').localeCompare(b.clientName ?? '') || compareDay(a, b, 1) || compareTime(a, b, 1);
     case 'status':
@@ -243,13 +418,13 @@ export function compareBookings(a: BookingListEntry, b: BookingListEntry, sort: 
       return b.createdAt.localeCompare(a.createdAt) || compareDay(a, b, 1) || compareTime(a, b, 1);
     case 'soonest':
     default:
-      return compareDay(a, b, 1) || compareTime(a, b, 1);
+      return compareFieldDay(a, b, 1, field) || compareDay(a, b, 1) || compareTime(a, b, 1);
   }
 }
 
 /** Plain sorted copy, no section order — what a board column wants. */
-export function sortBy(bookings: BookingListEntry[], sort: RegisterSort): BookingListEntry[] {
-  return [...bookings].sort((a, b) => compareBookings(a, b, sort));
+export function sortBy(bookings: BookingListEntry[], sort: RegisterSort, field: DateField = 'scheduled'): BookingListEntry[] {
+  return [...bookings].sort((a, b) => compareBookings(a, b, sort, field));
 }
 
 /**
@@ -263,7 +438,14 @@ export function orderBookings(
   bookings: BookingListEntry[],
   sort: RegisterSort,
   today: string,
+  field: DateField = 'scheduled',
 ): BookingListEntry[] {
+  /*
+   * Sections are a scheduled-day reading. Reading another date field, the
+   * chosen sort is the whole order — a delivery promise ahead must not sink
+   * because the shoot behind it is past.
+   */
+  if (field !== 'scheduled') return sortBy(bookings, sort, field);
   return [...bookings].sort((a, b) => {
     const bucket = scheduleOf(a, today);
     const rankDiff = sectionRank(bucket) - sectionRank(scheduleOf(b, today));
@@ -271,7 +453,7 @@ export function orderBookings(
     const inner: RegisterSort = bucket === 'past' && sort === 'soonest' ? 'latest'
       : bucket === 'past' && sort === 'latest' ? 'soonest'
       : sort;
-    return compareBookings(a, b, inner);
+    return compareBookings(a, b, inner, field);
   });
 }
 
@@ -280,7 +462,7 @@ export function applyRegisterFilters(
   filters: RegisterFilters,
   today: string,
 ): BookingListEntry[] {
-  return orderBookings(filterBookings(bookings, filters, today), filters.sort, today);
+  return orderBookings(filterBookings(bookings, filters, today), filters.sort, today, filters.dateField);
 }
 
 export type AgendaDay = { on: string | null; bookings: BookingListEntry[] };
@@ -336,8 +518,8 @@ export function groupAgenda(bookings: BookingListEntry[], today: string): Agenda
 export type BoardColumn = { stage: BookingStage; label: string; bookings: BookingListEntry[] };
 
 /** The six stages, in production order, each holding its bookings sorted. */
-export function boardColumns(bookings: BookingListEntry[], sort: RegisterSort): BoardColumn[] {
-  const sorted = sortBy(bookings, sort);
+export function boardColumns(bookings: BookingListEntry[], sort: RegisterSort, field: DateField = 'scheduled'): BoardColumn[] {
+  const sorted = sortBy(bookings, sort, field);
   return BOOKING_STAGES.map(({ value, label }) => ({
     stage: value,
     label,
