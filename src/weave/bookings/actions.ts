@@ -383,7 +383,7 @@ export async function createBooking(input: {
   let formArgs;
   if (input.form) {
     if (!BOOKING_FORM_ID.test(input.form.id)) return { problem: 'Booking form unavailable.' };
-    const { data: form, error } = await db.from('booking_forms').select('fields, ask_date, ask_details, updated_at')
+    const { data: form, error } = await db.from('booking_forms').select('fields, ask_date, ask_details, ask_phone, ask_occasions, ask_outfits, ask_pictures, updated_at')
       .eq('studio_id', who.studioId).eq('id', input.form.id).maybeSingle();
     if (error) {
       console.error('Could not read the selected booking form:', error.code);
@@ -395,6 +395,8 @@ export async function createBooking(input: {
     try {
       const response = captureBookingFormResponse({
         askDate: form.ask_date, askDetails: form.ask_details, fields: form.fields as BookingFormField[],
+        askPhone: form.ask_phone, askOccasions: form.ask_occasions,
+        askOutfits: form.ask_outfits, askPictures: form.ask_pictures,
       }, { ...input.form, details: input.form.details ?? input.wants, answers: input.form.answers ?? {} });
       formArgs = {
         p_booking: {

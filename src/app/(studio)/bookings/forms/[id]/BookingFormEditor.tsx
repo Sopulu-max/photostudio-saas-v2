@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Copy, Mail, MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { useState, useTransition } from 'react';
 import { BookingIntakeFields } from '@/components/BookingIntakeFields';
+import { BookingOccasionFields, blankOccasion } from '@/components/BookingOccasionFields';
 import { PickPackage } from '@/components/PickPackage';
 import { saveBookingForm } from '@/weave/bookings/forms';
 import { bookingFormShare } from '@/weave/bookings/shareForm';
@@ -16,8 +17,14 @@ import {
 import type { ServiceDomain, ServiceCategory } from '@/weave/domains/shape';
 
 function designOf(form: StudioBookingForm): BookingFormDesign {
-  const { title, introduction, askDate, askDetails, askPackages, fields } = form;
-  return { title, introduction, askDate, askDetails, askPackages, fields };
+  const {
+    title, introduction, askDate, askDetails, askPackages, fields,
+    askPhone, askScheduled, askDelivery, askOccasions, askOutfits, askPictures,
+  } = form;
+  return {
+    title, introduction, askDate, askDetails, askPackages, fields,
+    askPhone, askScheduled, askDelivery, askOccasions, askOutfits, askPictures,
+  };
 }
 
 type Publication = 'publish' | 'unpublish';
@@ -140,6 +147,13 @@ export function BookingFormEditor({ form, studioName, origin, catalogue, domains
               <label><input type="checkbox" checked={draft.askDate} onChange={(event) => change({ askDate: event.target.checked })} /> Preferred date</label>
               <label><input type="checkbox" checked={draft.askDetails} onChange={(event) => change({ askDetails: event.target.checked })} /> Notes</label>
               <label><input type="checkbox" checked={draft.askPackages} onChange={(event) => change({ askPackages: event.target.checked })} /> Packages</label>
+              <label><input type="checkbox" checked={Boolean(draft.askPhone)} onChange={(event) => change({ askPhone: event.target.checked })} /> Phone</label>
+              <label><input type="checkbox" checked={Boolean(draft.askOccasions)} onChange={(event) => change({ askOccasions: event.target.checked })} /> Occasions</label>
+              <label><input type="checkbox" checked={Boolean(draft.askOutfits)} onChange={(event) => change({ askOutfits: event.target.checked })} /> Outfits</label>
+              <label><input type="checkbox" checked={Boolean(draft.askPictures)} onChange={(event) => change({ askPictures: event.target.checked })} /> Pictures total</label>
+              <label><input type="checkbox" checked={Boolean(draft.askScheduled)} onChange={(event) => change({ askScheduled: event.target.checked })} /> Scheduled date &amp; time</label>
+              <label><input type="checkbox" checked={Boolean(draft.askDelivery)} onChange={(event) => change({ askDelivery: event.target.checked })} /> Delivery date</label>
+              <span className="q-meta-sm">Scheduled date &amp; time and delivery date appear only on the internal form — clients see the preferred date. Phone, occasions, outfits and pictures can be asked on the public link too.</span>
             </fieldset>
             <fieldset className="q-bookform-standard">
               <legend className="q-label">Service domains</legend>
@@ -244,7 +258,23 @@ export function BookingFormEditor({ form, studioName, origin, catalogue, domains
               <h3 className="q-page-title">{draft.title || 'Untitled form'}</h3>
               {draft.introduction && <p>{draft.introduction}</p>}
             </header>
-            <BookingIntakeFields design={draft} />
+            <BookingIntakeFields design={draft}
+              occasionsFields={<BookingOccasionFields value={[blankOccasion()]} suggestions={[]} disabled
+                hint="The day each occasion falls on." onChange={() => undefined} />}
+              countFields={<>
+                {draft.askOutfits && (
+                  <label className="q-auth-field">
+                    <span className="q-label">Number of outfits</span>
+                    <input className="q-input" type="number" min="0" step="1" placeholder="Not recorded" disabled />
+                  </label>
+                )}
+                {draft.askPictures && (
+                  <label className="q-auth-field">
+                    <span className="q-label">Total number of pictures</span>
+                    <input className="q-input" type="number" min="0" step="1" placeholder="Not recorded" disabled />
+                  </label>
+                )}
+              </>} />
             {draft.askPackages && (
               <section className="q-stack q-stack-sm q-bookform-package-preview" aria-labelledby="preview-booking-packages">
                 <h4 className="q-reading" id="preview-booking-packages">Packages</h4>

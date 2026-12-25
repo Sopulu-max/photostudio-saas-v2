@@ -32,6 +32,7 @@ export default async function NewBookingPage({
   return (
     <div className="q-page q-page-narrow">
       <TakeBooking
+        studioName={who.studioName}
         forms={forms}
         defaultFormId={defaultFormId}
         catalogue={catalogue}

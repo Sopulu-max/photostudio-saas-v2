@@ -13,7 +13,7 @@ import type { ClientMatch } from '@/weave/clients/shape';
 import { priceForInvoice } from '@/weave/payments/shape';
 import type { PackageQuantity } from '@/weave/bookings/shape';
 import { adjustPackageQuantity, selectedPackageLines, type PackageChoice } from '@/weave/bookings/packageSelection';
-import { MAX_BOOKING_FORM_ANSWER, selectedBookingForm, type StaffBookingForm } from '@/weave/bookings/formShape';
+import { selectedBookingForm, type StaffBookingForm } from '@/weave/bookings/formShape';
 import type { ServiceDomain } from '@/weave/domains/shape';
 import { money } from '@/weave/store/shape';
 import { PickClient } from './PickClient';
@@ -45,8 +45,9 @@ function draftFrom(form: StaffBookingForm, data: FormData) {
  * somebody wants after writing a booking down is the booking.
  */
 export function TakeBooking({
-  catalogue, team, occasions, day, today, forms, defaultFormId, domainsList,
+  catalogue, team, occasions, day, today, forms, defaultFormId, domainsList, studioName,
 }: {
+  studioName: string;
   forms: StaffBookingForm[];
   defaultFormId: string | null;
   catalogue: PackageChoice[];
@@ -56,7 +57,7 @@ export function TakeBooking({
   /** A day already chosen, when the calendar sent somebody here. */
   day: string;
   today: string;
-  /** Service domains as configured in Settings. Only active ones are offered. */
+  /** Service domains as configured in Settings, named here for the form's bound choices. */
   domainsList: ServiceDomain[];
 }) {
   const router = useRouter();
@@ -78,18 +79,19 @@ export function TakeBooking({
   const [packages, setPackages] = useState<PackageQuantity[]>([]);
   const [crew, setCrew] = useState<Mate[]>([]);
   /*
-   * Which domains this booking is for — said at intake, one or both or
-   * none. Starts from the chosen form's binding and stays editable: the
-   * binding is what the form offers, this is the booking's own answer.
+   * Which domains this booking is for — the form's own Service choice,
+   * exactly as a client answers it: the domains this form is bound to,
+   * pre-checked from that binding, one or both or neither.
    */
-  const activeDomains = domainsList.filter((d) => d.status === 'active');
-  const [domainIds, setDomainIds] = useState<string[]>(
-    () => (activeForm?.domainIds ?? []).filter((id) => activeDomains.some((d) => d.id === id)),
-  );
+  const boundDomains = (activeForm?.domainIds ?? []).flatMap((id) => {
+    const domain = domainsList.find((d) => d.id === id);
+    return domain ? [domain] : [];
+  });
+  const [domainIds, setDomainIds] = useState<string[]>(() => [...(activeForm?.domainIds ?? [])]);
   const [classifiedFor, setClassifiedFor] = useState(activeForm?.id ?? '');
   if (activeForm && activeForm.id !== classifiedFor) {
     setClassifiedFor(activeForm.id);
-    setDomainIds(activeForm.domainIds.filter((id) => activeDomains.some((d) => d.id === id)));
+    setDomainIds([...activeForm.domainIds]);
   }
   const [withInvoice, setWithInvoice] = useState(false);
   const [withPayment, setWithPayment] = useState(false);
@@ -212,36 +214,74 @@ export function TakeBooking({
           }} />
       </header>
 
-      {activeDomains.length > 0 && (
-        <section className="q-stack q-stack-sm" aria-labelledby="new-booking-domains">
-          <h2 className="q-reading" id="new-booking-domains">Service domains</h2>
-          <p className="q-meta">What this booking is for — one domain, both, or neither yet.</p>
-          <fieldset className="q-auth-field">
-            <legend className="q-label">Domains</legend>
-            <span className="q-row q-row-sm" role="group" aria-label="Service domains for this booking">
-              {activeDomains.map((domain) => (
-                <label key={domain.id} className="q-meta">
-                  <input
-                    type="checkbox" checked={domainIds.includes(domain.id)} disabled={working}
-                    onChange={(event) => {
-                      setDomainIds((current) => event.target.checked
-                        ? [...current, domain.id]
-                        : current.filter((id) => id !== domain.id));
-                      setProblem(null);
-                    }}
-                  />{' '}
-                  {domain.name}
-                </label>
-              ))}
-            </span>
-          </fieldset>
-        </section>
-      )}
-
       <section className="q-stack" aria-label="Booking information">
-        {activeForm.introduction && <p className="q-meta q-new-booking-introduction">{activeForm.introduction}</p>}
-        <BookingIntakeFields design={activeForm} disabled={working} includeDetails={false}
-          draftKey={activeForm.id} draft={formDrafts[activeForm.id]} clientFields={<>
+        <div className="q-bookform-document-header">
+          <span className="q-label">{studioName}</span>
+          <h2 className="q-page-title">{activeForm.title}</h2>
+          {activeForm.introduction && <p>{activeForm.introduction}</p>}
+        </div>
+        <BookingIntakeFields design={activeForm} disabled={working}
+          draftKey={activeForm.id} draft={formDrafts[activeForm.id]}
+          internalFields={<>
+            {activeForm.askScheduled && <>
+              <label className="q-auth-field">
+                <span className="q-label">Scheduled date</span>
+                <input
+                  className="q-input" type="date" value={on} disabled={working}
+                  onChange={(e) => { setOn(e.target.value); setProblem(null); }}
+                />
+                <span className="q-auth-hint">Confirmed date of the shoot.</span>
+              </label>
+
+              <label className="q-auth-field">
+                <span className="q-label">Time</span>
+                <input
+                  className="q-input" type="time" value={at} disabled={working}
+                  onChange={(e) => { setAt(e.target.value); setProblem(null); }}
+                />
+              </label>
+            </>}
+            {activeForm.askDelivery && (
+              <label className="q-auth-field">
+                <span className="q-label">Delivery date</span>
+                <input
+                  className="q-input" type="date" value={deliveryDate} disabled={working}
+                  onChange={(e) => { setDeliveryDate(e.target.value); setProblem(null); }}
+                />
+                <span className="q-auth-hint">
+                  The date the studio promises to deliver this job. Optional — it can
+                  be set on the booking later.
+                </span>
+              </label>
+            )}
+          </>}
+          occasionsFields={<BookingOccasionFields
+            value={occasionRows} suggestions={occasions} disabled={working}
+            hint="The day the occasion falls on. Not the day the studio works, which is above — they differ for a pre-wedding session."
+            onChange={(next) => { setOccasionRows(next); setProblem(null); }}
+          />}
+          countFields={<>
+            {activeForm.askOutfits && (
+              <label className="q-auth-field">
+                <span className="q-label">Number of outfits</span>
+                <input
+                  className="q-input" type="number" min="0" step="1" inputMode="numeric"
+                  value={outfits} disabled={working} placeholder="Not recorded"
+                  onChange={(e) => { setOutfits(e.target.value); setProblem(null); }}
+                />
+              </label>
+            )}
+            {activeForm.askPictures && (
+              <label className="q-auth-field">
+                <span className="q-label">Total number of pictures</span>
+                <input
+                  className="q-input" type="number" min="0" step="1" inputMode="numeric"
+                  value={picturesTotal} disabled={working} placeholder="Not recorded"
+                  onChange={(e) => { setPicturesTotal(e.target.value); setProblem(null); }}
+                />
+              </label>
+            )}
+          </>} clientFields={<>
             <PickClient client={existingClient} disabled={working} onSelect={selectClient} />
             {!existingClient && (
               <label className="q-auth-field">
@@ -282,6 +322,32 @@ export function TakeBooking({
         </section>
       )}
 
+      {boundDomains.length > 0 && (
+        <section className="q-stack q-stack-sm" aria-labelledby="new-booking-service">
+          <h2 className="q-reading" id="new-booking-service">Service</h2>
+          <fieldset className="q-auth-field">
+            <legend className="q-label">What is this booking for?</legend>
+            <span className="q-row q-row-sm" role="group" aria-label="Service">
+              {boundDomains.map((domain) => (
+                <label key={domain.id} className="q-text-body">
+                  <input
+                    type="checkbox" checked={domainIds.includes(domain.id)} disabled={working}
+                    onChange={(event) => {
+                      setDomainIds((current) => event.target.checked
+                        ? [...current, domain.id]
+                        : current.filter((id) => id !== domain.id));
+                      setProblem(null);
+                    }}
+                  />{' '}
+                  {domain.name}
+                </label>
+              ))}
+            </span>
+            <span className="q-auth-hint">Choose one or both.</span>
+          </fieldset>
+        </section>
+      )}
+
       <details className="q-new-booking-setup" open={setupOpen}
         onToggle={(event) => {
           if (event.currentTarget.open !== setupOpen) setSetupOverride(event.currentTarget.open);
@@ -294,81 +360,6 @@ export function TakeBooking({
         }}>
         <summary className="q-reading">Booking setup</summary>
         <div className="q-stack q-stack-lg">
-          <section className="q-stack">
-            <h2 className="q-reading">Schedule</h2>
-
-            <label className="q-auth-field">
-              <span className="q-label">Scheduled date</span>
-              <input
-                className="q-input" type="date" value={on} disabled={working}
-                onChange={(e) => { setOn(e.target.value); setProblem(null); }}
-              />
-              <span className="q-auth-hint">
-                Confirmed date of the shoot.
-              </span>
-            </label>
-
-            <label className="q-auth-field">
-              <span className="q-label">Time</span>
-              <input
-                className="q-input" type="time" value={at} disabled={working}
-                onChange={(e) => { setAt(e.target.value); setProblem(null); }}
-              />
-            </label>
-
-            <label className="q-auth-field">
-              <span className="q-label">Delivery date</span>
-              <input
-                className="q-input" type="date" value={deliveryDate} disabled={working}
-                onChange={(e) => { setDeliveryDate(e.target.value); setProblem(null); }}
-              />
-              <span className="q-auth-hint">
-                The date the studio promises to deliver this job. Optional — it can
-                be set on the booking later.
-              </span>
-            </label>
-          </section>
-
-          <section className="q-stack">
-            <BookingOccasionFields
-              value={occasionRows} suggestions={occasions} disabled={working}
-              hint="The day the occasion falls on. Not the day the studio works, which is above — they differ for a pre-wedding session."
-              onChange={(next) => { setOccasionRows(next); setProblem(null); }}
-            />
-
-            <label className="q-auth-field">
-              <span className="q-label">Number of outfits</span>
-              <input
-                className="q-input" type="number" min="0" step="1" inputMode="numeric"
-                value={outfits} disabled={working} placeholder="Not recorded"
-                onChange={(e) => { setOutfits(e.target.value); setProblem(null); }}
-              />
-            </label>
-
-            <label className="q-auth-field">
-              <span className="q-label">Total number of pictures</span>
-              <input
-                className="q-input" type="number" min="0" step="1" inputMode="numeric"
-                value={picturesTotal} disabled={working} placeholder="Not recorded"
-                onChange={(e) => { setPicturesTotal(e.target.value); setProblem(null); }}
-              />
-            </label>
-
-            {activeForm.askDetails && (
-              <label className="q-auth-field" key={activeForm.id}>
-                <span className="q-label">Notes</span>
-                <textarea
-                  className="q-input"
-                  name="details"
-                  rows={3}
-                  maxLength={MAX_BOOKING_FORM_ANSWER}
-                  defaultValue={formDrafts[activeForm.id]?.details}
-                  disabled={working}
-                />
-              </label>
-            )}
-          </section>
-
           <section className="q-stack">
             <h2 className="q-reading">Team</h2>
             <PickCrew

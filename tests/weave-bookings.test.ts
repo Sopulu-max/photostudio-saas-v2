@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   groupOccasions, occasionKey, sayTurn, type BookingListEntry,
 } from '@/weave/bookings/shape';
+import { captureBookingFormResponse, validFormDesign } from '@/weave/bookings/formValidation';
 import {
   applyRegisterFilters, boardColumns, bookingDateFacts, bookingDates, dateBounds, domainFacets, facetCounts,
   filterBookings, groupAgenda,
@@ -383,6 +384,43 @@ describe('service domains', () => {
     expect(matchesSearch(rows[1], 'videography')).toBe(true);
     expect(matchesSearch(rows[1], 'weddings')).toBe(true);
     expect(matchesSearch(rows[2], 'videography')).toBe(false);
+  });
+});
+
+describe('standard internal form fields', () => {
+  const design = (over: Partial<Parameters<typeof validFormDesign>[0]> = {}) => validFormDesign({
+    title: 'Weddings', introduction: '', askDate: true, askDetails: true, askPackages: false, fields: [], ...over,
+  });
+
+  it('defaults the internal fields off and keeps them when asked', () => {
+    const off = design();
+    expect([off.askPhone, off.askScheduled, off.askDelivery, off.askOccasions, off.askOutfits, off.askPictures])
+      .toEqual([false, false, false, false, false, false]);
+    const on = design({ askPhone: true, askScheduled: true, askDelivery: true, askOccasions: true, askOutfits: true, askPictures: true });
+    expect([on.askPhone, on.askScheduled, on.askDelivery, on.askOccasions, on.askOutfits, on.askPictures])
+      .toEqual([true, true, true, true, true, true]);
+  });
+
+  it('captures phone, occasions and counts as labelled answers when asked', () => {
+    const form = design({ askPhone: true, askOccasions: true, askOutfits: true });
+    const got = captureBookingFormResponse(form, {
+      answers: { phone: '0803 000 0000', occasions: 'Wedding, 20 Dec 2026', outfits: '3', pictures: '40' },
+    });
+    expect(got.answers).toEqual([
+      { id: 'phone', label: 'Phone', type: 'text', value: '0803 000 0000' },
+      { id: 'occasions', label: 'Occasions', type: 'long_text', value: 'Wedding, 20 Dec 2026' },
+      { id: 'outfits', label: 'Outfits', type: 'number', value: '3' },
+    ]);
+  });
+
+  it('leaves standard answers out when the form does not ask', () => {
+    const got = captureBookingFormResponse(design(), { answers: { phone: '0803', outfits: '3' } });
+    expect(got.answers).toEqual([]);
+  });
+
+  it('refuses a count that is not a whole number', () => {
+    expect(() => captureBookingFormResponse(design({ askPictures: true }), { answers: { pictures: 'lots' } }))
+      .toThrow('whole number of pictures');
   });
 });
 

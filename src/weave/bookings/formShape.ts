@@ -16,6 +16,19 @@ export type BookingFormField = {
 };
 export type BookingFormDesign = {
   title: string; introduction: string; askDate: boolean; askDetails: boolean; askPackages: boolean; fields: BookingFormField[];
+  /**
+   * The internal form's standard fields. One design serves both doors: a
+   * client fills the public link, staff fill the same form when taking a
+   * booking. Phone, occasions and the agreed counts are asked either way;
+   * the confirmed scheduled day/time and the promised delivery day are
+   * internal-only — a client asks for a day, the studio confirms one.
+   */
+  askPhone?: boolean;
+  askScheduled?: boolean;
+  askDelivery?: boolean;
+  askOccasions?: boolean;
+  askOutfits?: boolean;
+  askPictures?: boolean;
 };
 /**
  * The domains this form exists for, bound in Settings vocabulary — not part

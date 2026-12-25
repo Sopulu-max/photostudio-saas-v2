@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState, useTransition, type FormEvent } from 'react';
 import { BookingIntakeFields } from '@/components/BookingIntakeFields';
+import { BookingOccasionFields, blankOccasion, writtenOccasions, type BookingOccasionDraft } from '@/components/BookingOccasionFields';
 import { PickPackage } from '@/components/PickPackage';
 import { submitBookingForm } from '@/weave/bookings/forms';
 import type { PublicBookingForm } from '@/weave/bookings/formShape';
@@ -15,6 +16,14 @@ export function PublicIntake({ form, catalogue }: { form: PublicBookingForm; cat
   const [sending, start] = useTransition();
   const [packages, setPackages] = useState<PackageQuantity[]>([]);
   const [domainIds, setDomainIds] = useState<string[]>([]);
+  const [occasionRows, setOccasionRows] = useState<BookingOccasionDraft[]>([blankOccasion()]);
+
+  const occasionsAnswer = writtenOccasions(occasionRows).map(({ occasion, occasionOn }) => {
+    const day = occasionOn
+      ? new Date(`${occasionOn}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+      : null;
+    return [occasion, day].filter(Boolean).join(', ');
+  }).join(' · ');
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -26,7 +35,11 @@ export function PublicIntake({ form, catalogue }: { form: PublicBookingForm; cat
         const { token } = await submitBookingForm({
           token: form.token, revisedAt: form.revisedAt, name: value('name'), email: value('email'),
           preferredDate: value('preferredDate'), details: value('details'),
-          answers: Object.fromEntries(form.fields.map((field) => [field.id, value(field.id)])),
+          answers: {
+            ...Object.fromEntries(form.fields.map((field) => [field.id, value(field.id)])),
+            phone: value('phone'), outfits: value('outfits'), pictures: value('pictures'),
+            occasions: occasionsAnswer,
+          },
           packages,
           domainIds: form.domains.length > 0 ? domainIds : undefined,
         });
@@ -47,7 +60,25 @@ export function PublicIntake({ form, catalogue }: { form: PublicBookingForm; cat
 
   return (
     <form className="q-stack q-stack-md" onSubmit={send}>
-      <BookingIntakeFields design={form} />
+      <BookingIntakeFields design={form}
+        occasionsFields={<BookingOccasionFields value={occasionRows} suggestions={[]} disabled={sending}
+          hint="The day each occasion falls on." onChange={setOccasionRows} />}
+        countFields={<>
+          {form.askOutfits && (
+            <label className="q-auth-field">
+              <span className="q-label">Number of outfits</span>
+              <input className="q-input" name="outfits" type="number" min="0" step="1" inputMode="numeric"
+                placeholder="Not recorded" disabled={sending} />
+            </label>
+          )}
+          {form.askPictures && (
+            <label className="q-auth-field">
+              <span className="q-label">Total number of pictures</span>
+              <input className="q-input" name="pictures" type="number" min="0" step="1" inputMode="numeric"
+                placeholder="Not recorded" disabled={sending} />
+            </label>
+          )}
+        </>} />
       {form.askPackages && (
         <section className="q-stack q-stack-sm" aria-labelledby="public-booking-packages">
           <h2 className="q-reading" id="public-booking-packages">Packages</h2>

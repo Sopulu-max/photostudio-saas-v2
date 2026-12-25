@@ -1,14 +1,20 @@
 import { Fragment, type ReactNode } from 'react';
 import { MAX_BOOKING_FORM_ANSWER, type BookingFormDesign } from '@/weave/bookings/formShape';
 
-export function BookingIntakeFields({ design, clientFields, disabled, draft, draftKey, includeDetails = true }: {
-  design: Pick<BookingFormDesign, 'askDate' | 'askDetails' | 'fields'>;
+export function BookingIntakeFields({ design, clientFields, disabled, draft, draftKey, includeDetails = true, internalFields, occasionsFields, countFields }: {
+  design: Pick<BookingFormDesign, 'askDate' | 'askDetails' | 'fields' | 'askPhone' | 'askOccasions' | 'askOutfits' | 'askPictures'>;
   clientFields?: ReactNode;
   disabled?: boolean;
   draft?: { preferredDate: string; details: string; answers: Record<string, string> };
   draftKey?: string;
   /** Staff booking takes notes with the rest of the booking setup, not client contact fields. */
   includeDetails?: boolean;
+  /** Internal-only standard fields (scheduled day/time, delivery day), caller-gated by the design. */
+  internalFields?: ReactNode;
+  /** Occasions editor, shown when the form asks for occasions. */
+  occasionsFields?: ReactNode;
+  /** Outfits/pictures counts, shown when the form asks for either. */
+  countFields?: ReactNode;
 }) {
   return (
     <div className="q-booking-intake-fields">
@@ -21,6 +27,12 @@ export function BookingIntakeFields({ design, clientFields, disabled, draft, dra
           <span className="q-label">Email</span>
           <input className="q-input" name="email" type="email" autoComplete="email" maxLength={254} disabled={disabled} />
         </label>
+        {design.askPhone && (
+          <label className="q-auth-field">
+            <span className="q-label">Phone</span>
+            <input className="q-input" name="phone" type="tel" autoComplete="tel" maxLength={64} disabled={disabled} />
+          </label>
+        )}
       </>}
       <Fragment key={draftKey}>
         {design.askDate && <label className="q-auth-field">
@@ -51,6 +63,9 @@ export function BookingIntakeFields({ design, clientFields, disabled, draft, dra
             )}
           </label>
         ))}
+        {internalFields}
+        {design.askOccasions && occasionsFields}
+        {(design.askOutfits || design.askPictures) && countFields}
       </Fragment>
     </div>
   );

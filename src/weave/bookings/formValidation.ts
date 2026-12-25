@@ -36,6 +36,9 @@ export function validFormDesign(input: BookingFormDesign): BookingFormDesign {
   return {
     title, introduction, askDate: input.askDate === true, askDetails: input.askDetails === true,
     askPackages: input.askPackages === true, fields,
+    askPhone: input.askPhone === true, askScheduled: input.askScheduled === true,
+    askDelivery: input.askDelivery === true, askOccasions: input.askOccasions === true,
+    askOutfits: input.askOutfits === true, askPictures: input.askPictures === true,
   };
 }
 
@@ -51,20 +54,58 @@ export function validFormResponse(form: BookingFormDesign, input: {
   return { name, email, ...captureBookingFormResponse(form, input) };
 }
 
-export function captureBookingFormResponse(form: Pick<BookingFormDesign, 'askDetails' | 'askDate' | 'fields'>, input: {
-  details?: string; preferredDate?: string; answers: Record<string, string>;
-}) {
+export function captureBookingFormResponse(
+  form: Pick<BookingFormDesign, 'askDetails' | 'askDate' | 'fields' | 'askPhone' | 'askOccasions' | 'askOutfits' | 'askPictures'>,
+  input: {
+    details?: string; preferredDate?: string; answers: Record<string, string>;
+  },
+) {
   const details = form.askDetails ? input.details?.trim() || null : null;
   if (details && details.length > MAX_BOOKING_FORM_ANSWER) throw new Error('Keep the details under 2,000 characters.');
   const preferredDate = form.askDate ? input.preferredDate?.trim() || null : null;
   if (preferredDate && !validDate(preferredDate)) throw new Error('Enter a valid preferred date.');
 
-  return { details, preferredDate, answers: captureBookingFormAnswers(form.fields, input.answers) };
+  return { details, preferredDate, answers: captureBookingFormAnswers(form, input.answers) };
 }
 
-function captureBookingFormAnswers(fields: BookingFormField[], input: Record<string, string>) {
+/**
+ * The standard fields a client answers on the public link, recorded beside
+ * the custom questions under their own labels. Internally the same fields
+ * land on the booking's own columns instead (occasions, outfits, pictures),
+ * so staff submissions carry no reserved answers.
+ */
+function captureStandardAnswers(
+  form: Pick<BookingFormDesign, 'askPhone' | 'askOccasions' | 'askOutfits' | 'askPictures'>,
+  input: Record<string, string>,
+): BookingFormSubmission['answers'] {
   const answers: BookingFormSubmission['answers'] = [];
-  for (const field of fields) {
+  const take = (id: string, label: string, type: BookingFormSubmission['answers'][number]['type']) => {
+    const value = typeof input[id] === 'string' ? input[id].trim() : '';
+    if (!value) return;
+    if (value.length > MAX_BOOKING_FORM_ANSWER) throw new Error(`Keep the ${label.toLowerCase()} under 2,000 characters.`);
+    answers.push({ id, label, type, value });
+  };
+  if (form.askPhone) take('phone', 'Phone', 'text');
+  if (form.askOccasions) take('occasions', 'Occasions', 'long_text');
+  const count = (id: 'outfits' | 'pictures', label: string) => {
+    const value = typeof input[id] === 'string' ? input[id].trim() : '';
+    if (!value) return;
+    if (!/^\d+$/.test(value) || Number(value) > 2_147_483_647) {
+      throw new Error(`Enter a whole number of ${label.toLowerCase()}.`);
+    }
+    answers.push({ id, label, type: 'number', value });
+  };
+  if (form.askOutfits) count('outfits', 'Outfits');
+  if (form.askPictures) count('pictures', 'Pictures');
+  return answers;
+}
+
+function captureBookingFormAnswers(
+  form: Pick<BookingFormDesign, 'fields' | 'askPhone' | 'askOccasions' | 'askOutfits' | 'askPictures'>,
+  input: Record<string, string>,
+) {
+  const answers: BookingFormSubmission['answers'] = captureStandardAnswers(form, input);
+  for (const field of form.fields) {
     const answer = input[field.id];
     const value = typeof answer === 'string' ? answer.trim() : '';
     if (!value) {
