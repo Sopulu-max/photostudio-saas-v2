@@ -25,7 +25,8 @@ function draftFrom(form: StaffBookingForm, data: FormData) {
   return {
     preferredDate: value('preferredDate'),
     details: value('details'),
-    answers: Object.fromEntries(form.fields.map(({ id }) => [id, value(id)])),
+    answers: Object.fromEntries(form.fields.map((field) => [field.id,
+      field.type === 'checkbox' ? data.getAll(field.id).map(String).join(' · ') : value(field.id)])),
   };
 }
 
@@ -222,8 +223,7 @@ export function TakeBooking({
         </div>
         <BookingIntakeFields design={activeForm} disabled={working}
           draftKey={activeForm.id} draft={formDrafts[activeForm.id]}
-          internalFields={<>
-            {activeForm.askScheduled && <>
+          scheduledFields={<>
               <label className="q-auth-field">
                 <span className="q-label">Scheduled date</span>
                 <input
@@ -240,8 +240,9 @@ export function TakeBooking({
                   onChange={(e) => { setAt(e.target.value); setProblem(null); }}
                 />
               </label>
-            </>}
-            {activeForm.askDelivery && (
+            </>
+          }
+          deliveryFields={(
               <label className="q-auth-field">
                 <span className="q-label">Delivery date</span>
                 <input
@@ -253,35 +254,67 @@ export function TakeBooking({
                   be set on the booking later.
                 </span>
               </label>
-            )}
-          </>}
+          )}
           occasionsFields={<BookingOccasionFields
             value={occasionRows} suggestions={occasions} disabled={working}
             hint="The day the occasion falls on. Not the day the studio works, which is above — they differ for a pre-wedding session."
             onChange={(next) => { setOccasionRows(next); setProblem(null); }}
           />}
-          countFields={<>
-            {activeForm.askOutfits && (
-              <label className="q-auth-field">
-                <span className="q-label">Number of outfits</span>
-                <input
-                  className="q-input" type="number" min="0" step="1" inputMode="numeric"
-                  value={outfits} disabled={working} placeholder="Not recorded"
-                  onChange={(e) => { setOutfits(e.target.value); setProblem(null); }}
-                />
-              </label>
-            )}
-            {activeForm.askPictures && (
-              <label className="q-auth-field">
-                <span className="q-label">Total number of pictures</span>
-                <input
-                  className="q-input" type="number" min="0" step="1" inputMode="numeric"
-                  value={picturesTotal} disabled={working} placeholder="Not recorded"
-                  onChange={(e) => { setPicturesTotal(e.target.value); setProblem(null); }}
-                />
-              </label>
-            )}
-          </>} clientFields={<>
+          outfitsFields={activeForm.askOutfits ? (
+            <label className="q-auth-field">
+              <span className="q-label">Number of outfits</span>
+              <input
+                className="q-input" type="number" min="0" step="1" inputMode="numeric"
+                value={outfits} disabled={working} placeholder="Not recorded"
+                onChange={(e) => { setOutfits(e.target.value); setProblem(null); }}
+              />
+            </label>
+          ) : null}
+          picturesFields={activeForm.askPictures ? (
+            <label className="q-auth-field">
+              <span className="q-label">Total number of pictures</span>
+              <input
+                className="q-input" type="number" min="0" step="1" inputMode="numeric"
+                value={picturesTotal} disabled={working} placeholder="Not recorded"
+                onChange={(e) => { setPicturesTotal(e.target.value); setProblem(null); }}
+              />
+            </label>
+          ) : null}
+          packagesFields={(
+            <section className="q-stack q-stack-sm" aria-labelledby="new-booking-packages">
+              <h2 className="q-reading" id="new-booking-packages">Packages</h2>
+              <PickPackage catalogue={catalogue} selection={packageLines} onAdjust={adjustPackage} disabled={working} showCatalogueLink />
+              {price.source === 'packages' && <p className="q-note" aria-live="polite">{money(price.totalMinor, price.currency)} package total</p>}
+              {price.source === 'quote' && price.pricedSubtotal > 0 && (
+                <p className="q-note" aria-live="polite">{money(price.pricedSubtotal, price.currency)} priced subtotal</p>
+              )}
+            </section>
+          )}
+          serviceFields={boundDomains.length > 0 ? (
+            <section className="q-stack q-stack-sm" aria-labelledby="new-booking-service">
+              <h2 className="q-reading" id="new-booking-service">Service</h2>
+              <fieldset className="q-auth-field">
+                <legend className="q-label">What is this booking for?</legend>
+                <span className="q-row q-row-sm" role="group" aria-label="Service">
+                  {boundDomains.map((domain) => (
+                    <label key={domain.id} className="q-text-body">
+                      <input
+                        type="checkbox" checked={domainIds.includes(domain.id)} disabled={working}
+                        onChange={(event) => {
+                          setDomainIds((current) => event.target.checked
+                            ? [...current, domain.id]
+                            : current.filter((id) => id !== domain.id));
+                          setProblem(null);
+                        }}
+                      />{' '}
+                      {domain.name}
+                    </label>
+                  ))}
+                </span>
+                <span className="q-auth-hint">Choose one or both.</span>
+              </fieldset>
+            </section>
+          ) : null} clientFields={<>
             <PickClient client={existingClient} disabled={working} onSelect={selectClient} />
             {!existingClient && (
               <label className="q-auth-field">
@@ -310,43 +343,6 @@ export function TakeBooking({
             </label>
           </>} />
       </section>
-
-      {activeForm.askPackages && (
-        <section className="q-stack q-stack-sm" aria-labelledby="new-booking-packages">
-          <h2 className="q-reading" id="new-booking-packages">Packages</h2>
-          <PickPackage catalogue={catalogue} selection={packageLines} onAdjust={adjustPackage} disabled={working} showCatalogueLink />
-          {price.source === 'packages' && <p className="q-note" aria-live="polite">{money(price.totalMinor, price.currency)} package total</p>}
-          {price.source === 'quote' && price.pricedSubtotal > 0 && (
-            <p className="q-note" aria-live="polite">{money(price.pricedSubtotal, price.currency)} priced subtotal</p>
-          )}
-        </section>
-      )}
-
-      {boundDomains.length > 0 && (
-        <section className="q-stack q-stack-sm" aria-labelledby="new-booking-service">
-          <h2 className="q-reading" id="new-booking-service">Service</h2>
-          <fieldset className="q-auth-field">
-            <legend className="q-label">What is this booking for?</legend>
-            <span className="q-row q-row-sm" role="group" aria-label="Service">
-              {boundDomains.map((domain) => (
-                <label key={domain.id} className="q-text-body">
-                  <input
-                    type="checkbox" checked={domainIds.includes(domain.id)} disabled={working}
-                    onChange={(event) => {
-                      setDomainIds((current) => event.target.checked
-                        ? [...current, domain.id]
-                        : current.filter((id) => id !== domain.id));
-                      setProblem(null);
-                    }}
-                  />{' '}
-                  {domain.name}
-                </label>
-              ))}
-            </span>
-            <span className="q-auth-hint">Choose one or both.</span>
-          </fieldset>
-        </section>
-      )}
 
       <details className="q-new-booking-setup" open={setupOpen}
         onToggle={(event) => {

@@ -674,6 +674,7 @@ a { color: inherit; }
 }
 .q-bookform-standard input, .q-bookform-check input { accent-color: var(--accent); }
 .q-bookform-questions { display: grid; gap: 13px; padding-top: 13px; border-top: 1px solid var(--line); }
+.q-bookform-palette { display: grid; gap: 10px; padding-top: 13px; border-top: 1px solid var(--line); }
 .q-bookform-question { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 .q-bookform-question > legend { margin: 0; padding-inline: 5px; }
 .q-bookform-question-actions { display: flex; justify-content: flex-end; gap: 4px; margin-block-start: -5px; }

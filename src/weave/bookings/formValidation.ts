@@ -1,5 +1,5 @@
 import {
-  BOOKING_FORM_FIELD_TYPES, BOOKING_FORM_ID, MAX_BOOKING_FORM_ANSWER, MAX_BOOKING_FORM_FIELDS,
+  BOOKING_FORM_FIELD_TYPES, BOOKING_FORM_ID, BOOKING_FORM_STANDARD_FIELDS, MAX_BOOKING_FORM_ANSWER, MAX_BOOKING_FORM_FIELDS,
   type BookingFormDesign, type BookingFormField, type BookingFormSubmission,
 } from './formShape';
 
@@ -25,20 +25,27 @@ export function validFormDesign(input: BookingFormDesign): BookingFormDesign {
       throw new Error('One of the questions is invalid.');
     }
     ids.add(field.id);
-    const options = field.type === 'choice' ? field.options.map((option) => option.trim()).filter(Boolean) : [];
-    if (field.type === 'choice' && (options.length < 2 || options.length > 16
+    const withOptions = field.type === 'choice' || field.type === 'checkbox';
+    const options = withOptions ? field.options.map((option) => option.trim()).filter(Boolean) : [];
+    if (withOptions && (options.length < 2 || options.length > 16
       || new Set(options.map((option) => option.toLowerCase())).size !== options.length
       || options.some((option) => option.length > 100))) {
       throw new Error(`Enter 2–16 distinct options of up to 100 characters for “${label}”.`);
     }
     return { id: field.id, label, type: field.type, required: field.required === true, options };
   });
+  const standardKeys = new Set<string>(BOOKING_FORM_STANDARD_FIELDS.map(([key]) => key));
+  const blockOrder = [...new Set((input.blockOrder ?? []).filter(
+    (key) => typeof key === 'string' && (standardKeys.has(key) || ids.has(key)),
+  ))];
+
   return {
     title, introduction, askDate: input.askDate === true, askDetails: input.askDetails === true,
     askPackages: input.askPackages === true, fields,
     askPhone: input.askPhone === true, askScheduled: input.askScheduled === true,
     askDelivery: input.askDelivery === true, askOccasions: input.askOccasions === true,
     askOutfits: input.askOutfits === true, askPictures: input.askPictures === true,
+    blockOrder,
   };
 }
 
@@ -114,6 +121,7 @@ function captureBookingFormAnswers(
     }
     if (value.length > MAX_BOOKING_FORM_ANSWER
       || (field.type === 'choice' && !field.options.includes(value))
+      || (field.type === 'checkbox' && !value.split(' · ').every((option) => field.options.includes(option)))
       || (field.type === 'date' && !validDate(value))
       || (field.type === 'number' && (!/^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(Number(value))))) {
       throw new Error(`Enter a valid answer for “${field.label}”.`);

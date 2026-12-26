@@ -11,8 +11,8 @@ import { bookingFormShare } from '@/weave/bookings/shareForm';
 import { adjustPackageQuantity, selectedPackageLines, type PackageChoice } from '@/weave/bookings/packageSelection';
 import type { PackageQuantity } from '@/weave/bookings/shape';
 import {
-  BOOKING_FORM_FIELD_TYPES, MAX_BOOKING_FORM_FIELDS,
-  type BookingFormDesign, type BookingFormField, type BookingFormFieldType, type StudioBookingForm,
+  BOOKING_FORM_FIELD_TYPES, BOOKING_FORM_STANDARD_FIELDS, MAX_BOOKING_FORM_FIELDS, bookingFormBlockOrder,
+  type BookingFormDesign, type BookingFormField, type BookingFormFieldType, type BookingFormStandardField, type StudioBookingForm,
 } from '@/weave/bookings/formShape';
 import type { ServiceDomain, ServiceCategory } from '@/weave/domains/shape';
 
@@ -61,12 +61,63 @@ export function BookingFormEditor({ form, studioName, origin, catalogue, domains
     change({ fields: draft.fields.map((field) => field.id === id ? { ...field, ...patch } : field) });
   }
 
-  function moveField(index: number, by: number) {
+  /* The form as a builder arranges it: every block in order, standard
+   * fields and custom questions together. Adding a block puts it on the
+   * form; removing it takes it off — for clients and staff alike. */
+  const order = bookingFormBlockOrder(draft);
+
+  function moveBlock(key: string, by: number) {
+    const index = order.indexOf(key);
     const next = index + by;
-    if (next < 0 || next >= draft.fields.length) return;
-    const fields = [...draft.fields];
-    [fields[index], fields[next]] = [fields[next], fields[index]];
-    change({ fields });
+    if (index < 0 || next < 0 || next >= order.length) return;
+    const nextOrder = [...order];
+    [nextOrder[index], nextOrder[next]] = [nextOrder[next], nextOrder[index]];
+    change({ blockOrder: nextOrder });
+  }
+
+  function removeBlock(key: string) {
+    const rest = order.filter((k) => k !== key);
+    switch (key as BookingFormStandardField) {
+      case 'phone': change({ askPhone: false, blockOrder: rest }); return;
+      case 'preferredDate': change({ askDate: false, blockOrder: rest }); return;
+      case 'notes': change({ askDetails: false, blockOrder: rest }); return;
+      case 'scheduled': change({ askScheduled: false, blockOrder: rest }); return;
+      case 'delivery': change({ askDelivery: false, blockOrder: rest }); return;
+      case 'occasions': change({ askOccasions: false, blockOrder: rest }); return;
+      case 'outfits': change({ askOutfits: false, blockOrder: rest }); return;
+      case 'pictures': change({ askPictures: false, blockOrder: rest }); return;
+      case 'packages': change({ askPackages: false, blockOrder: rest }); return;
+      case 'service': change({ blockOrder: rest }); return;
+      default: change({ fields: draft.fields.filter((field) => field.id !== key), blockOrder: rest });
+    }
+  }
+
+  function addStandard(key: BookingFormStandardField) {
+    const nextOrder = [...order, key];
+    switch (key) {
+      case 'phone': change({ askPhone: true, blockOrder: nextOrder }); return;
+      case 'preferredDate': change({ askDate: true, blockOrder: nextOrder }); return;
+      case 'notes': change({ askDetails: true, blockOrder: nextOrder }); return;
+      case 'scheduled': change({ askScheduled: true, blockOrder: nextOrder }); return;
+      case 'delivery': change({ askDelivery: true, blockOrder: nextOrder }); return;
+      case 'occasions': change({ askOccasions: true, blockOrder: nextOrder }); return;
+      case 'outfits': change({ askOutfits: true, blockOrder: nextOrder }); return;
+      case 'pictures': change({ askPictures: true, blockOrder: nextOrder }); return;
+      case 'packages': change({ askPackages: true, blockOrder: nextOrder }); return;
+      case 'service': change({ blockOrder: nextOrder });
+    }
+  }
+
+  function addQuestion() {
+    const id = crypto.randomUUID();
+    change({
+      fields: [...draft.fields, { id, label: '', type: fieldType, required: false, options: [] }],
+      blockOrder: [...order, id],
+    });
+  }
+
+  function standardLabel(key: string): string {
+    return BOOKING_FORM_STANDARD_FIELDS.find(([k]) => k === key)?.[1] ?? key;
   }
 
   function save(publication?: Publication) {
@@ -143,19 +194,6 @@ export function BookingFormEditor({ form, studioName, origin, catalogue, domains
                 onChange={(event) => change({ introduction: event.target.value })} />
             </label>
             <fieldset className="q-bookform-standard">
-              <legend className="q-label">Booking fields</legend>
-              <label><input type="checkbox" checked={draft.askDate} onChange={(event) => change({ askDate: event.target.checked })} /> Preferred date</label>
-              <label><input type="checkbox" checked={draft.askDetails} onChange={(event) => change({ askDetails: event.target.checked })} /> Notes</label>
-              <label><input type="checkbox" checked={draft.askPackages} onChange={(event) => change({ askPackages: event.target.checked })} /> Packages</label>
-              <label><input type="checkbox" checked={Boolean(draft.askPhone)} onChange={(event) => change({ askPhone: event.target.checked })} /> Phone</label>
-              <label><input type="checkbox" checked={Boolean(draft.askOccasions)} onChange={(event) => change({ askOccasions: event.target.checked })} /> Occasions</label>
-              <label><input type="checkbox" checked={Boolean(draft.askOutfits)} onChange={(event) => change({ askOutfits: event.target.checked })} /> Outfits</label>
-              <label><input type="checkbox" checked={Boolean(draft.askPictures)} onChange={(event) => change({ askPictures: event.target.checked })} /> Pictures total</label>
-              <label><input type="checkbox" checked={Boolean(draft.askScheduled)} onChange={(event) => change({ askScheduled: event.target.checked })} /> Scheduled date &amp; time</label>
-              <label><input type="checkbox" checked={Boolean(draft.askDelivery)} onChange={(event) => change({ askDelivery: event.target.checked })} /> Delivery date</label>
-              <span className="q-meta-sm">Scheduled date &amp; time and delivery date appear only on the internal form — clients see the preferred date. Phone, occasions, outfits and pictures can be asked on the public link too.</span>
-            </fieldset>
-            <fieldset className="q-bookform-standard">
               <legend className="q-label">Service domains</legend>
               {activeDomains.length === 0 ? (
                 <span className="q-meta-sm">
@@ -198,55 +236,85 @@ export function BookingFormEditor({ form, studioName, origin, catalogue, domains
                 </>
               )}
             </fieldset>
-            <section className="q-bookform-questions" aria-label="Custom questions">
-              <h2 className="q-reading">Custom questions</h2>
-              {draft.fields.map((field, index) => (
-                <fieldset className="q-bookform-question" key={field.id}>
-                  <legend className="q-label">Question {index + 1}</legend>
-                  <div className="q-bookform-question-actions">
-                    <button type="button" className="q-gallery-icon-button" aria-label={`Move question ${index + 1} up`}
-                      disabled={index === 0} onClick={() => moveField(index, -1)}><ArrowUp size={15} aria-hidden="true" /></button>
-                    <button type="button" className="q-gallery-icon-button" aria-label={`Move question ${index + 1} down`}
-                      disabled={index === draft.fields.length - 1} onClick={() => moveField(index, 1)}><ArrowDown size={15} aria-hidden="true" /></button>
-                    <button type="button" className="q-gallery-icon-button" aria-label={`Remove question ${index + 1}`}
-                      onClick={() => change({ fields: draft.fields.filter((question) => question.id !== field.id) })}><Trash2 size={15} aria-hidden="true" /></button>
-                  </div>
-                  <label className="q-auth-field">
-                    <span className="q-label">Question label</span>
-                    <input className="q-input" value={field.label} required maxLength={160}
-                      onChange={(event) => editField(field.id, { label: event.target.value })} />
-                  </label>
-                  <label className="q-auth-field">
-                    <span className="q-label">Answer type</span>
-                    <select value={field.type} className="q-input"
-                      onChange={(event) => editField(field.id, { type: event.target.value as BookingFormFieldType })}>
-                      {BOOKING_FORM_FIELD_TYPES.map(([type, label]) => <option key={type} value={type}>{label}</option>)}
-                    </select>
-                  </label>
-                  {field.type === 'choice' && <label className="q-auth-field">
-                    <span className="q-label">Options</span>
-                    <textarea className="q-input" rows={3} placeholder="One option per line" value={field.options.join('\n')}
-                      onChange={(event) => editField(field.id, { options: event.target.value.split('\n') })} />
-                  </label>}
-                  <label className="q-bookform-check">
-                    <input type="checkbox" checked={field.required} onChange={(event) => editField(field.id, { required: event.target.checked })} /> Required
-                  </label>
-                </fieldset>
-              ))}
-              {draft.fields.length < MAX_BOOKING_FORM_FIELDS && (
-                <div className="q-bookform-add-field">
-                  <label className="q-auth-field">
-                    <span className="q-label">New question type</span>
-                    <select className="q-input" value={fieldType} onChange={(event) => setFieldType(event.target.value as BookingFormFieldType)}>
-                      {BOOKING_FORM_FIELD_TYPES.map(([type, label]) => <option key={type} value={type}>{label}</option>)}
-                    </select>
-                  </label>
-                  <button type="button" className="q-btn q-btn-secondary q-btn-sm"
-                    onClick={() => change({ fields: [...draft.fields, { id: crypto.randomUUID(), label: '', type: fieldType, required: false, options: [] }] })}>
-                    <Plus size={15} aria-hidden="true" /> Add question
-                  </button>
+            <section className="q-bookform-questions" aria-label="Form fields">
+              <h2 className="q-reading">Form fields</h2>
+              <p className="q-meta-sm">These are asked in this order — on the public link and on the internal form staff fill in. Remove a field to take it off the form; add one back any time.</p>
+              {order.map((key, index) => {
+                const field = draft.fields.find((f) => f.id === key);
+                const name = field ? (field.label || `Question`) : standardLabel(key);
+                return (
+                  <fieldset className="q-bookform-question" key={key}>
+                    <legend className="q-label">{name}</legend>
+                    <div className="q-bookform-question-actions">
+                      <button type="button" className="q-gallery-icon-button" aria-label={`Move ${name} up`}
+                        disabled={index === 0} onClick={() => moveBlock(key, -1)}><ArrowUp size={15} aria-hidden="true" /></button>
+                      <button type="button" className="q-gallery-icon-button" aria-label={`Move ${name} down`}
+                        disabled={index === order.length - 1} onClick={() => moveBlock(key, 1)}><ArrowDown size={15} aria-hidden="true" /></button>
+                      <button type="button" className="q-gallery-icon-button" aria-label={`Remove ${name}`}
+                        onClick={() => removeBlock(key)}><Trash2 size={15} aria-hidden="true" /></button>
+                    </div>
+                    {field ? <>
+                      <label className="q-auth-field">
+                        <span className="q-label">Question label</span>
+                        <input className="q-input" value={field.label} required maxLength={160}
+                          onChange={(event) => editField(field.id, { label: event.target.value })} />
+                      </label>
+                      <label className="q-auth-field">
+                        <span className="q-label">Answer type</span>
+                        <select value={field.type} className="q-input"
+                          onChange={(event) => editField(field.id, { type: event.target.value as BookingFormFieldType })}>
+                          {BOOKING_FORM_FIELD_TYPES.map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+                        </select>
+                      </label>
+                      {(field.type === 'choice' || field.type === 'checkbox') && <label className="q-auth-field">
+                        <span className="q-label">Options</span>
+                        <textarea className="q-input" rows={3} placeholder="One option per line" value={field.options.join('\n')}
+                          onChange={(event) => editField(field.id, { options: event.target.value.split('\n') })} />
+                      </label>}
+                      <label className="q-bookform-check">
+                        <input type="checkbox" checked={field.required} onChange={(event) => editField(field.id, { required: event.target.checked })} /> Required
+                      </label>
+                    </> : <>
+                      {(key === 'scheduled' || key === 'delivery') && (
+                        <span className="q-meta-sm">Internal only — clients see the preferred date instead.</span>
+                      )}
+                      {key === 'service' && (
+                        <span className="q-meta-sm">Its options are the domains bound in Service domains above.</span>
+                      )}
+                      {key === 'phone' && (
+                        <span className="q-meta-sm">Staff always record a phone internally.</span>
+                      )}
+                    </>}
+                  </fieldset>
+                );
+              })}
+              <div className="q-bookform-palette">
+                <h3 className="q-label">Add a field</h3>
+                <div className="q-row q-row-sm" role="group" aria-label="Standard fields to add">
+                  {BOOKING_FORM_STANDARD_FIELDS.filter(([key]) => !order.includes(key)).map(([key, label]) => (
+                    <button type="button" key={key} className="q-btn q-btn-ghost q-btn-sm"
+                      onClick={() => addStandard(key)}>
+                      <Plus size={14} aria-hidden="true" /> {label}
+                    </button>
+                  ))}
+                  {BOOKING_FORM_STANDARD_FIELDS.every(([key]) => order.includes(key)) && (
+                    <span className="q-meta-sm">Every standard field is on the form.</span>
+                  )}
                 </div>
-              )}
+                {draft.fields.length < MAX_BOOKING_FORM_FIELDS && (
+                  <div className="q-bookform-add-field">
+                    <label className="q-auth-field">
+                      <span className="q-label">New question type</span>
+                      <select className="q-input" value={fieldType} onChange={(event) => setFieldType(event.target.value as BookingFormFieldType)}>
+                        {BOOKING_FORM_FIELD_TYPES.map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+                      </select>
+                    </label>
+                    <button type="button" className="q-btn q-btn-secondary q-btn-sm" onClick={addQuestion}>
+                      <Plus size={15} aria-hidden="true" /> Add question
+                    </button>
+                  </div>
+                )}
+              </div>
             </section>
           </fieldset>
         </form>
@@ -261,27 +329,42 @@ export function BookingFormEditor({ form, studioName, origin, catalogue, domains
             <BookingIntakeFields design={draft}
               occasionsFields={<BookingOccasionFields value={[blankOccasion()]} suggestions={[]} disabled
                 hint="The day each occasion falls on." onChange={() => undefined} />}
-              countFields={<>
-                {draft.askOutfits && (
-                  <label className="q-auth-field">
-                    <span className="q-label">Number of outfits</span>
-                    <input className="q-input" type="number" min="0" step="1" placeholder="Not recorded" disabled />
-                  </label>
-                )}
-                {draft.askPictures && (
-                  <label className="q-auth-field">
-                    <span className="q-label">Total number of pictures</span>
-                    <input className="q-input" type="number" min="0" step="1" placeholder="Not recorded" disabled />
-                  </label>
-                )}
-              </>} />
-            {draft.askPackages && (
-              <section className="q-stack q-stack-sm q-bookform-package-preview" aria-labelledby="preview-booking-packages">
-                <h4 className="q-reading" id="preview-booking-packages">Packages</h4>
-                <PickPackage catalogue={catalogue} selection={selectedPackageLines(previewPackages, catalogue)} disabled={false}
-                  onAdjust={(id, delta) => setPreviewPackages((current) => adjustPackageQuantity(current, id, delta))} />
-              </section>
-            )}
+              outfitsFields={draft.askOutfits ? (
+                <label className="q-auth-field">
+                  <span className="q-label">Number of outfits</span>
+                  <input className="q-input" type="number" min="0" step="1" placeholder="Not recorded" disabled />
+                </label>
+              ) : null}
+              picturesFields={draft.askPictures ? (
+                <label className="q-auth-field">
+                  <span className="q-label">Total number of pictures</span>
+                  <input className="q-input" type="number" min="0" step="1" placeholder="Not recorded" disabled />
+                </label>
+              ) : null}
+              packagesFields={(
+                <section className="q-stack q-stack-sm q-bookform-package-preview" aria-labelledby="preview-booking-packages">
+                  <h4 className="q-reading" id="preview-booking-packages">Packages</h4>
+                  <PickPackage catalogue={catalogue} selection={selectedPackageLines(previewPackages, catalogue)} disabled={false}
+                    onAdjust={(id, delta) => setPreviewPackages((current) => adjustPackageQuantity(current, id, delta))} />
+                </section>
+              )}
+              serviceFields={bindingDomainIds.length > 0 ? (
+                <section className="q-stack q-stack-sm" aria-labelledby="preview-booking-service">
+                  <h4 className="q-reading" id="preview-booking-service">Service</h4>
+                  <fieldset className="q-auth-field">
+                    <legend className="q-label">What is this booking for?</legend>
+                    <span className="q-row q-row-sm" role="group" aria-label="Service">
+                      {bindingDomainIds.map((id) => (
+                        <label key={id} className="q-text-body">
+                          <input type="checkbox" disabled />{' '}
+                          {domainsList.find((d) => d.id === id)?.name ?? 'Domain'}
+                        </label>
+                      ))}
+                    </span>
+                    <span className="q-auth-hint">Choose one or both.</span>
+                  </fieldset>
+                </section>
+              ) : null} />
             <button className="q-btn q-btn-primary" type="button" disabled>Send booking request</button>
           </article>
         </section>

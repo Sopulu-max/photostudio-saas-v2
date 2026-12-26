@@ -36,7 +36,8 @@ export function PublicIntake({ form, catalogue }: { form: PublicBookingForm; cat
           token: form.token, revisedAt: form.revisedAt, name: value('name'), email: value('email'),
           preferredDate: value('preferredDate'), details: value('details'),
           answers: {
-            ...Object.fromEntries(form.fields.map((field) => [field.id, value(field.id)])),
+            ...Object.fromEntries(form.fields.map((field) => [field.id,
+              field.type === 'checkbox' ? values.getAll(field.id).map(String).join(' · ') : value(field.id)])),
             phone: value('phone'), outfits: value('outfits'), pictures: value('pictures'),
             occasions: occasionsAnswer,
           },
@@ -63,51 +64,49 @@ export function PublicIntake({ form, catalogue }: { form: PublicBookingForm; cat
       <BookingIntakeFields design={form}
         occasionsFields={<BookingOccasionFields value={occasionRows} suggestions={[]} disabled={sending}
           hint="The day each occasion falls on." onChange={setOccasionRows} />}
-        countFields={<>
-          {form.askOutfits && (
-            <label className="q-auth-field">
-              <span className="q-label">Number of outfits</span>
-              <input className="q-input" name="outfits" type="number" min="0" step="1" inputMode="numeric"
-                placeholder="Not recorded" disabled={sending} />
-            </label>
-          )}
-          {form.askPictures && (
-            <label className="q-auth-field">
-              <span className="q-label">Total number of pictures</span>
-              <input className="q-input" name="pictures" type="number" min="0" step="1" inputMode="numeric"
-                placeholder="Not recorded" disabled={sending} />
-            </label>
-          )}
-        </>} />
-      {form.askPackages && (
-        <section className="q-stack q-stack-sm" aria-labelledby="public-booking-packages">
-          <h2 className="q-reading" id="public-booking-packages">Packages</h2>
-          <PickPackage catalogue={catalogue} selection={selectedPackageLines(packages, catalogue)} disabled={sending}
-            onAdjust={(id, delta) => setPackages((current) => adjustPackageQuantity(current, id, delta))} />
-        </section>
-      )}
-      {form.domains.length > 0 && (
-        <section className="q-stack q-stack-sm" aria-labelledby="public-booking-domains">
-          <h2 className="q-reading" id="public-booking-domains">Service</h2>
-          <fieldset className="q-auth-field">
-            <legend className="q-label">What is this booking for?</legend>
-            <span className="q-row q-row-sm" role="group" aria-label="Service">
-              {form.domains.map((domain) => (
-                <label key={domain.id} className="q-text-body">
-                  <input
-                    type="checkbox" checked={domainIds.includes(domain.id)} disabled={sending}
-                    onChange={(event) => setDomainIds((current) => event.target.checked
-                      ? [...current, domain.id]
-                      : current.filter((id) => id !== domain.id))}
-                  />{' '}
-                  {domain.name}
-                </label>
-              ))}
-            </span>
-            <span className="q-auth-hint">Choose one or both.</span>
-          </fieldset>
-        </section>
-      )}
+        outfitsFields={form.askOutfits ? (
+          <label className="q-auth-field">
+            <span className="q-label">Number of outfits</span>
+            <input className="q-input" name="outfits" type="number" min="0" step="1" inputMode="numeric"
+              placeholder="Not recorded" disabled={sending} />
+          </label>
+        ) : null}
+        picturesFields={form.askPictures ? (
+          <label className="q-auth-field">
+            <span className="q-label">Total number of pictures</span>
+            <input className="q-input" name="pictures" type="number" min="0" step="1" inputMode="numeric"
+              placeholder="Not recorded" disabled={sending} />
+          </label>
+        ) : null}
+        packagesFields={(
+          <section className="q-stack q-stack-sm" aria-labelledby="public-booking-packages">
+            <h2 className="q-reading" id="public-booking-packages">Packages</h2>
+            <PickPackage catalogue={catalogue} selection={selectedPackageLines(packages, catalogue)} disabled={sending}
+              onAdjust={(id, delta) => setPackages((current) => adjustPackageQuantity(current, id, delta))} />
+          </section>
+        )}
+        serviceFields={form.domains.length > 0 ? (
+          <section className="q-stack q-stack-sm" aria-labelledby="public-booking-domains">
+            <h2 className="q-reading" id="public-booking-domains">Service</h2>
+            <fieldset className="q-auth-field">
+              <legend className="q-label">What is this booking for?</legend>
+              <span className="q-row q-row-sm" role="group" aria-label="Service">
+                {form.domains.map((domain) => (
+                  <label key={domain.id} className="q-text-body">
+                    <input
+                      type="checkbox" checked={domainIds.includes(domain.id)} disabled={sending}
+                      onChange={(event) => setDomainIds((current) => event.target.checked
+                        ? [...current, domain.id]
+                        : current.filter((id) => id !== domain.id))}
+                    />{' '}
+                    {domain.name}
+                  </label>
+                ))}
+              </span>
+              <span className="q-auth-hint">Choose one or both.</span>
+            </fieldset>
+          </section>
+        ) : null} />
       {problem && <p className="q-auth-problem" role="alert">{problem}</p>}
       <div className="q-row">
         <button type="submit" className="q-btn q-btn-primary" disabled={sending}>

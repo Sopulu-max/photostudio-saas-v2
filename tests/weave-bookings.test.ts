@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   groupOccasions, occasionKey, sayTurn, type BookingListEntry,
 } from '@/weave/bookings/shape';
+import { bookingFormBlockOrder } from '@/weave/bookings/formShape';
 import { captureBookingFormResponse, validFormDesign } from '@/weave/bookings/formValidation';
 import {
   applyRegisterFilters, boardColumns, bookingDateFacts, bookingDates, dateBounds, domainFacets, facetCounts,
@@ -421,6 +422,50 @@ describe('standard internal form fields', () => {
   it('refuses a count that is not a whole number', () => {
     expect(() => captureBookingFormResponse(design({ askPictures: true }), { answers: { pictures: 'lots' } }))
       .toThrow('whole number of pictures');
+  });
+});
+
+describe('form builder blocks', () => {
+  const base = validFormDesign({
+    title: 'Weddings', introduction: '', askDate: true, askDetails: true, askPackages: true,
+    askPhone: true, askScheduled: true, askDelivery: true, askOccasions: true, askOutfits: true, askPictures: true,
+    fields: [],
+  });
+
+  it('reads the classic order when no arrangement is saved', () => {
+    expect(bookingFormBlockOrder(base)).toEqual(
+      ['phone', 'preferredDate', 'notes', 'scheduled', 'delivery', 'occasions', 'outfits', 'pictures', 'packages', 'service'],
+    );
+  });
+
+  it('asks in the saved arrangement, keeping leftovers after it', () => {
+    const arranged = bookingFormBlockOrder({ ...base, blockOrder: ['service', 'pictures', 'notes'] });
+    expect(arranged.slice(0, 3)).toEqual(['service', 'pictures', 'notes']);
+    expect(arranged).toHaveLength(10);
+  });
+
+  it('lets a saved arrangement remove Service entirely', () => {
+    const removed = bookingFormBlockOrder({ ...base, blockOrder: ['notes', 'pictures'] });
+    expect(removed).not.toContain('service');
+    expect(removed[0]).toBe('notes');
+  });
+
+  it('validates the arrangement against the blocks that exist', () => {
+    const saved = validFormDesign({
+      ...base, blockOrder: ['notes', 'notes', 'ghost', 'pictures'],
+    });
+    expect(saved.blockOrder).toEqual(['notes', 'pictures']);
+  });
+
+  it('captures a checkbox question as its chosen options, and refuses other words', () => {
+    const form = validFormDesign({
+      title: 'Extras', introduction: '', askDate: false, askDetails: false, askPackages: false,
+      fields: [{ id: '11111111-1111-1111-1111-111111111111', label: 'Add-ons', type: 'checkbox', required: false, options: ['Album', 'Drone'] }],
+    });
+    expect(captureBookingFormResponse(form, { answers: { '11111111-1111-1111-1111-111111111111': 'Album · Drone' } }).answers)
+      .toEqual([{ id: '11111111-1111-1111-1111-111111111111', label: 'Add-ons', type: 'checkbox', value: 'Album · Drone' }]);
+    expect(() => captureBookingFormResponse(form, { answers: { '11111111-1111-1111-1111-111111111111': 'Album · Boat' } }))
+      .toThrow('valid answer for “Add-ons”');
   });
 });
 

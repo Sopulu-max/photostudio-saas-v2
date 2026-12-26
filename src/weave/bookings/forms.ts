@@ -9,13 +9,14 @@ import { bookingPackageChoices } from './packageQueries';
 import { packageWriteLines } from './packageSelection';
 import type { PackageQuantity } from './shape';
 
-const STAFF_COLUMNS = 'id, title, introduction, ask_date, ask_details, ask_packages, ask_phone, ask_scheduled, ask_delivery, ask_occasions, ask_outfits, ask_pictures, fields, updated_at, is_standard, service_category_id';
+const STAFF_COLUMNS = 'id, title, introduction, ask_date, ask_details, ask_packages, ask_phone, ask_scheduled, ask_delivery, ask_occasions, ask_outfits, ask_pictures, block_order, fields, updated_at, is_standard, service_category_id';
 const COLUMNS = `${STAFF_COLUMNS}, public_token, published_at`;
 type StaffRow = {
   id: string; title: string; introduction: string;
   ask_date: boolean; ask_details: boolean; ask_packages: boolean;
   ask_phone: boolean; ask_scheduled: boolean; ask_delivery: boolean;
   ask_occasions: boolean; ask_outfits: boolean; ask_pictures: boolean;
+  block_order: string[];
   fields: BookingFormField[];
   updated_at: string;
   is_standard: boolean;
@@ -29,6 +30,7 @@ function designOf(row: StaffRow): BookingFormDesign {
     askPackages: row.ask_packages, fields: row.fields,
     askPhone: row.ask_phone, askScheduled: row.ask_scheduled, askDelivery: row.ask_delivery,
     askOccasions: row.ask_occasions, askOutfits: row.ask_outfits, askPictures: row.ask_pictures,
+    blockOrder: row.block_order ?? [],
   };
 }
 
@@ -177,6 +179,7 @@ export async function saveBookingForm(input: {
     ask_phone: design.askPhone === true, ask_scheduled: design.askScheduled === true,
     ask_delivery: design.askDelivery === true, ask_occasions: design.askOccasions === true,
     ask_outfits: design.askOutfits === true, ask_pictures: design.askPictures === true,
+    block_order: design.blockOrder ?? [],
     ...(binding ? { service_category_id: binding.serviceCategoryId } : {}),
     ...(input.publication === 'publish' && { published_at: new Date().toISOString() }),
     ...(input.publication === 'unpublish' && { published_at: null }),
